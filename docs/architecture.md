@@ -5,7 +5,7 @@ scope: "How the engine, analyzer pipeline, and report builder fit together; the 
 topic: "reference"
 status: "current"
 superseded_by: []
-updated: 2026-11-10
+updated: 2026-12-03
 depends_on: ["web.md", "configuration.md", "roadmap.md"]
 sources: ["../internal/runner/runner.go", "../internal/runner/options.go", "../cmd/gocrawl", "../internal/config", "../internal/crawler", "../internal/render", "../internal/analyze", "../internal/runner", "../internal/report", "../internal/mcpserver", "../internal/crawlrequest", "../internal/webserver", "../internal/crawler/engine.go", "../internal/crawler/frontier.go", "../internal/crawler/progress.go", "../internal/crawler/types.go", "../internal/analyze/analyze.go", "../.github/workflows/ci.yml"]
 ---
@@ -28,13 +28,14 @@ seed URL + config
    • concurrent fetch within scope
    • robots.txt + rate limiting
    • redirect capture, link extraction
+   • per-page hook: streaming analyzers' AnalyzePage, then drop body + DOM if all stream
       │
       ▼
  crawler.Result  (pages, redirects, robots)
       │
       ▼
- analyze.Run(analyzers, result)             (internal/analyze + internal/analyze/*)
-   • each Analyzer emits []Issue
+ analyze.Pipeline.Finish(result)            (internal/analyze + internal/analyze/*)
+   • streaming analyzers' Finish; the others' Analyze; each emits []Issue
       │
       ▼
  report.Build(result, issues) ──► Report    (internal/report)

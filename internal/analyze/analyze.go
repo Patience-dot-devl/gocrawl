@@ -6,9 +6,7 @@ package analyze
 
 import (
 	"context"
-	"fmt"
 	"net/url"
-	"runtime/debug"
 	"strings"
 
 	"github.com/PuerkitoBio/goquery"
@@ -149,14 +147,7 @@ func Run(ctx context.Context, analyzers []Analyzer, result *crawler.Result) []Is
 func runOne(ctx context.Context, a Analyzer, result *crawler.Result) (issues []Issue) {
 	defer func() {
 		if r := recover(); r != nil {
-			issues = []Issue{{
-				Analyzer: a.Name(),
-				URL:      SiteBase(result),
-				Severity: Error,
-				Code:     CodeAnalyzerPanic,
-				Message:  fmt.Sprintf("Analyzer %s crashed and its findings are missing from this report: %v", a.Name(), r),
-				Data:     map[string]any{"panic": fmt.Sprint(r), "stack": string(debug.Stack())},
-			}}
+			issues = []Issue{panicIssue(a.Name(), SiteBase(result), r)}
 		}
 	}()
 	return a.Analyze(ctx, result)

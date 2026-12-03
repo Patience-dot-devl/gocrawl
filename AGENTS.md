@@ -58,9 +58,10 @@ seed URL + config
         └─► crawler.Engine.Crawl()               (internal/crawler)
               • concurrent fetch within scope, robots.txt (+ per-host Crawl-delay) + rate limiting,
                 redirect capture, link extraction
+              • per-page hook: streaming analyzers' AnalyzePage, then (if all stream) drop body + DOM
               └─► crawler.Result (pages, redirects, robots, URL index)
-                    └─► analyze.Run(analyzers, result)   (internal/analyze + .../<name>)
-                          • each Analyzer emits []Issue
+                    └─► analyze.Pipeline.Finish(result)  (internal/analyze + .../<name>)
+                          • streaming analyzers' Finish; the others' Analyze; each emits []Issue
                           └─► report.Build(result, issues) ──► Report  (internal/report)
                                 └─► JSON / CSV / HTML (file, stdout, MCP response, or web API response)
 ```
@@ -110,6 +111,38 @@ type Analyzer interface {
 The `Registry` holds analyzers in **registration order** (set in `runner.BuildRegistry`,
 `internal/runner/runner.go`) and `Select(enabled, disabled)` decides which run for a given
 crawl. For per-page checks, use `analyze.EachPage(result, fn)`.
+
+### Streaming analyzers (`analyze.PageAnalyzer`)
+
+A check that also implements the two-phase `analyze.PageAnalyzer` runs **during** the crawl:
+
+```go
+type PageAnalyzer interface {
+    Analyzer
+    AnalyzePage(ctx context.Context, p *crawler.Page) (issues []Issue, facts any)
+    Finish(ctx context.Context, result *crawler.Result, facts Facts) []Issue
+}
+```
+
+- `AnalyzePage` runs once per page, in the crawl worker that fetched it, while its `Body`,
+  `RawBody` and `Doc` are in memory, concurrently with other pages. It sees only that page: it
+  must not look up other pages, since the crawl is still running. It returns the page's issues
+  and a small facts value for `Finish` (nil if none) and keeps no reference to the page.
+- `Finish` runs once after the crawl with every page's metadata and links (`IsHTML()`, `Title`,
+  status, redirects, `Links`) and the facts per page, but no bodies or DOMs. Cross-page checks
+  go here.
+- `Analyze` delegates to `analyze.RunPages(ctx, a, result)`, so both paths give the same issues.
+  Add `var _ analyze.PageAnalyzer = Analyzer{}` to keep the build honest.
+
+`runner.Run` builds an `analyze.Pipeline` from the selected analyzers and installs its `OnPage`
+as the crawl's per-page hook. When **every** selected analyzer streams, the crawl drops each
+page's body and DOM right after the hook (`crawler.Options.DropBodies`); one non-streaming
+analyzer keeps them all. Issues come out in registry order, then crawl order, as before.
+Streaming so far: `seo`, `redirects`, `images`, `urls`, `tracking`, `utm`, `aeo`, `botwall`.
+The cross-page analyzers move next (design: `docs/superpowers/specs/`, streaming analysis and a
+crawl database). `runner.TestRunStreamingMatchesBatchAnalysis` checks every streaming analyzer
+gives the same issues streamed, with bodies dropped, as analyzed after the crawl; add a new one
+to `streamingAnalyzers` there and make its fixture trip it.
 
 `Issue` carries `Analyzer`, `URL`, `Severity` (`info` / `warning` / `error`), a stable
 `Code` string, a human `Message`, and optional `Data`. Keep `Code` values stable — they are
@@ -161,7 +194,8 @@ default.
 ## Adding an analyzer
 
 1. Create a package under `internal/analyze/<yourcheck>/`.
-2. Implement the `Analyzer` interface (use `analyze.EachPage` for per-page checks).
+2. Implement `analyze.PageAnalyzer` (above), so the check streams. Plain `Analyzer` still works,
+   but keeps every page's body and DOM in memory until the crawl ends.
 3. Register it in `runner.BuildRegistry`.
 4. Add a unit test with an HTML fixture under `testdata/`.
 

@@ -208,6 +208,23 @@ func Run(ctx context.Context, cfg config.Config, seed string, runOpts ...RunOpti
 		return nil, fmt.Errorf("from_sitemap: no sitemap with in-scope URLs found for %s", seed)
 	}
 	engine.SetURLs(list)
+
+	// The analyzers are chosen before the crawl so the ones that stream (analyze.PageAnalyzer)
+	// can analyze each page as it is fetched. When all of them stream, nothing reads a page's
+	// body or DOM after its per-page pass, so the crawl drops them right there.
+	reg := BuildRegistry(governed, RegistryOptions{
+		Specialized:           cfg.Analyzers.Specialized,
+		SecurityAudit:         cfg.Analyzers.SecurityAudit,
+		CheckExternal:         cfg.Analyzers.CheckExternal,
+		IgnoreExternalTagging: cfg.Analyzers.IgnoreExternalTagging,
+		SitemapOptions: []sitemap.Option{
+			sitemap.WithURLs(sm.all.URLs, sm.all.Parsed, sm.all.InvalidDeclared, sm.all.TruncatedDeclared),
+			sitemap.WithUnreachable(sm.all.Unreachable),
+		},
+	})
+	analyzers, skipped := planAnalyzers(reg, cfg.Analyzers, cfg.Crawl.StripQuery)
+	pipeline := analyze.NewPipeline(analyzers)
+	engine.SetPageHook(pipeline.OnPage, pipeline.Streams())
 	// attach before announcing the crawling phase, so a pause queued during the pre-pass is
 	// already in the engine's state when the phase event goes out.
 	settings.control.attach(engine)
@@ -225,18 +242,7 @@ func Run(ctx context.Context, cfg config.Config, seed string, runOpts ...RunOpti
 	}
 	result.Coverage.Tape, result.Coverage.TapeOff = progress.tapes()
 
-	reg := BuildRegistry(governed, RegistryOptions{
-		Specialized:           cfg.Analyzers.Specialized,
-		SecurityAudit:         cfg.Analyzers.SecurityAudit,
-		CheckExternal:         cfg.Analyzers.CheckExternal,
-		IgnoreExternalTagging: cfg.Analyzers.IgnoreExternalTagging,
-		SitemapOptions: []sitemap.Option{
-			sitemap.WithURLs(sm.all.URLs, sm.all.Parsed, sm.all.InvalidDeclared, sm.all.TruncatedDeclared),
-			sitemap.WithUnreachable(sm.all.Unreachable),
-		},
-	})
-	analyzers, skipped := planAnalyzers(reg, cfg.Analyzers, cfg.Crawl.StripQuery)
-	issues := analyze.Run(ctx, analyzers, result)
+	issues := pipeline.Finish(ctx, result)
 	if !cfg.Output.PerPageInfo {
 		issues = analyze.RollupSiteWide(result, issues)
 	}
