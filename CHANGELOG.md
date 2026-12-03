@@ -8,6 +8,10 @@ All notable changes to `gocrawl` are documented here. The format is based on
 
 ### Changed
 
+- `docs/mcp.md` no longer claims the MCP `crawl` tool falls back to raw fetching for
+  `render: "headless"`: it renders headlessly, needs a Chromium-class browser on the server's
+  machine, and refuses Basic Auth, cookies and custom headers in that mode.
+
 - Analyzers can now run while the crawl runs: each page is analyzed as soon as it is fetched,
   and when every selected analyzer works this way the page's HTML and parsed DOM are dropped
   right away instead of being held until the crawl ends. All analyzers but `structured`,
