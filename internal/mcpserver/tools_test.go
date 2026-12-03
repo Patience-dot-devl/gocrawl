@@ -256,7 +256,7 @@ func crawlCodes(t *testing.T, args map[string]any) map[string]bool {
 		t.Fatal(err)
 	}
 	if res.IsError {
-		t.Fatalf("tool error: %v", res.Content)
+		t.Fatalf("tool error: %s", toolText(res))
 	}
 	var out CrawlOutput
 	decode(t, res.StructuredContent, &out)
@@ -326,15 +326,23 @@ func TestCrawlToolHeadlessRefusesCredentials(t *testing.T) {
 			}
 			msg := fmt.Sprint(err)
 			if res != nil {
-				for _, c := range res.Content {
-					if tc, ok := c.(*mcp.TextContent); ok {
-						msg += " " + tc.Text
-					}
-				}
+				msg += " " + toolText(res)
 			}
 			if !strings.Contains(msg, "not supported with --render headless") {
 				t.Errorf("error = %q, want the headless credential refusal", msg)
 			}
 		})
 	}
+}
+
+// toolText joins a tool result's text content, so a tool error prints its message rather than
+// content pointers.
+func toolText(res *mcp.CallToolResult) string {
+	var parts []string
+	for _, c := range res.Content {
+		if tc, ok := c.(*mcp.TextContent); ok {
+			parts = append(parts, tc.Text)
+		}
+	}
+	return strings.Join(parts, " ")
 }
