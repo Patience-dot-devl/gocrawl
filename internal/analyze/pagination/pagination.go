@@ -21,19 +21,38 @@ func (Analyzer) Description() string {
 	return "rel=next/prev pagination sequence detection and broken-target checks"
 }
 
-func (a Analyzer) Analyze(_ context.Context, result *crawler.Result) []analyze.Issue {
+// Analyzer streams: each page's rel=next/prev links are read during the crawl, and Finish
+// checks them against the crawled pages.
+var _ analyze.PageAnalyzer = Analyzer{}
+
+// pageFacts holds one page's rel=next and rel=prev hrefs.
+type pageFacts struct{ next, prev string }
+
+// Analyze runs the analyzer without streaming; runner.Run streams it through AnalyzePage.
+func (a Analyzer) Analyze(ctx context.Context, result *crawler.Result) []analyze.Issue {
+	return analyze.RunPages(ctx, a, result)
+}
+
+// AnalyzePage reads the rel=next/prev links of an HTML page served with 200.
+func (Analyzer) AnalyzePage(_ context.Context, p *crawler.Page) ([]analyze.Issue, any) {
+	if !p.IsHTML() || p.StatusCode != 200 || p.Doc == nil {
+		return nil, nil
+	}
+	next, _ := p.Doc.Find(`head link[rel="next"]`).First().Attr("href")
+	prev, _ := p.Doc.Find(`head link[rel="prev"]`).First().Attr("href")
+	return nil, pageFacts{next: strings.TrimSpace(next), prev: strings.TrimSpace(prev)}
+}
+
+// Finish reports declared pagination and checks each next/prev target against the crawl.
+func (Analyzer) Finish(_ context.Context, result *crawler.Result, facts analyze.Facts) []analyze.Issue {
 	var issues []analyze.Issue
 	for _, p := range result.Pages {
-		if !p.IsHTML() || p.StatusCode != 200 {
+		f, ok := facts[p].(pageFacts)
+		if !ok {
 			continue
 		}
 		url := p.FinalURL
-		doc := p.Doc
-
-		nextHref, _ := doc.Find(`head link[rel="next"]`).First().Attr("href")
-		prevHref, _ := doc.Find(`head link[rel="prev"]`).First().Attr("href")
-		nextHref = strings.TrimSpace(nextHref)
-		prevHref = strings.TrimSpace(prevHref)
+		nextHref, prevHref := f.next, f.prev
 
 		if nextHref == "" && prevHref == "" {
 			continue

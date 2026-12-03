@@ -557,7 +557,8 @@ func otherHost(u string) string {
 }
 
 // streamingAnalyzers are the analyzers that implement analyze.PageAnalyzer.
-var streamingAnalyzers = []string{"seo", "redirects", "images", "urls", "tracking", "utm", "aeo", "botwall"}
+var streamingAnalyzers = []string{"seo", "redirects", "images", "urls", "tracking", "utm", "aeo", "botwall",
+	"robots", "perf", "content", "duplicates", "amp", "pagination", "hreflang"}
 
 // equivalenceSite serves pages that trip each streaming analyzer: missing titles, images
 // without alt text, a redirect, UTM-tagged links, a GTM snippet, a long URL, and a bot
@@ -571,9 +572,12 @@ func equivalenceSite(t *testing.T) *httptest.Server {
 			http.NotFound(w, r)
 		case "/":
 			fmt.Fprint(w, `<html><head><title>Home of the equivalence test site</title>
+<link rel="amphtml" href="/amp"><link rel="next" href="/page2">
+<link rel="alternate" hreflang="en" href="/"><link rel="alternate" hreflang="de" href="/de">
 <script>(function(w,d,s,l,i){})(window,document,'script','dataLayer','GTM-ABC123');</script></head>
 <body><h1>Home</h1><img src="/logo.png">
 <a href="/a">a</a> <a href="/old">old</a> <a href="/challenge">c</a>
+<a href="/amp">amp</a> <a href="/page2">2</a> <a href="/de">de</a> <a href="/d1">d1</a> <a href="/d2">d2</a>
 <a href="/a?utm_source=news&utm_medium=email">tagged</a>
 <a href="/a-very-long-url-path-segment-that-goes-on/and-on/and_has_Underscores_And_CAPS?x=1&y=2&z=3">long</a>
 </body></html>`)
@@ -584,6 +588,12 @@ func equivalenceSite(t *testing.T) *httptest.Server {
 		case "/b":
 			fmt.Fprint(w, `<html><head><title>`+strings.Repeat("A very long page title ", 6)+`</title></head><body><h1>B</h1><h1>Second H1</h1>
 <h2>How does the crawler work?</h2><p>It fetches pages.</p><h2>What does it check?</h2><p>SEO.</p><h2>Why use it?</h2><p>Audits.</p></body></html>`)
+		case "/amp":
+			fmt.Fprint(w, `<html amp><head><title>AMP version of home</title></head><body>amp</body></html>`)
+		case "/de":
+			fmt.Fprint(w, `<html><head><title>Deutsche Startseite der Testseite</title><link rel="alternate" hreflang="de" href="/de"></head><body><h1>De</h1></body></html>`)
+		case "/d1", "/d2":
+			fmt.Fprint(w, `<html><head><title>Duplicate page of the test site</title></head><body><h1>Same</h1><p>Identical body text on two pages.</p></body></html>`)
 		case "/challenge":
 			w.WriteHeader(http.StatusForbidden)
 			fmt.Fprint(w, `<html><head><title>Just a moment...</title></head><body>Checking your browser before accessing. cf-chl-bypass</body></html>`)
@@ -627,8 +637,10 @@ func TestRunStreamingMatchesBatchAnalysis(t *testing.T) {
 	}
 	batch := analyze.Run(context.Background(), analyzers, result)
 
-	got, _ := json.Marshal(rep.Issues)
-	want, _ := json.Marshal(batch)
+	// The two crawls measure response times separately, so perf's response-time findings can
+	// differ between them; TestStreamingMatchesBatchOnOneCrawl compares those exactly.
+	got, _ := json.Marshal(withoutTimings(rep.Issues))
+	want, _ := json.Marshal(withoutTimings(batch))
 	if string(got) != string(want) {
 		t.Errorf("streaming issues differ from batch analysis\n got  %s\n want %s", got, want)
 	}
@@ -640,5 +652,54 @@ func TestRunStreamingMatchesBatchAnalysis(t *testing.T) {
 		if !reported[name] {
 			t.Errorf("the fixture trips no %s finding, so this test proves nothing for it", name)
 		}
+	}
+}
+
+// withoutTimings drops the findings that depend on measured response times, which differ
+// between two crawls of the same site: perf-response-time carries the time, and is only
+// emitted when it is above zero, which a coarse clock (Windows) often does not measure for a
+// local test server.
+func withoutTimings(issues []analyze.Issue) []analyze.Issue {
+	out := make([]analyze.Issue, 0, len(issues))
+	for _, is := range issues {
+		if is.Code == "perf-response-time" {
+			continue
+		}
+		out = append(out, is)
+	}
+	return out
+}
+
+// TestStreamingMatchesBatchOnOneCrawl analyzes one crawl result both ways: batch, with bodies,
+// and streamed, page by page through the pipeline with every body and DOM dropped before
+// Finish, as runner.Run does. Without a second crawl, even measured timings must match.
+func TestStreamingMatchesBatchOnOneCrawl(t *testing.T) {
+	site := equivalenceSite(t)
+	cfg := config.Default()
+	cfg.Crawl.Concurrency = 1
+	cfg.Analyzers.Enabled = streamingAnalyzers
+	opts, err := cfg.ToOptions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := crawler.New(opts, crawler.NewHTTPFetcher(opts)).Crawl(context.Background(), site.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := BuildRegistry(crawler.NewHTTPFetcher(opts), RegistryOptions{IgnoreExternalTagging: cfg.Analyzers.IgnoreExternalTagging})
+	analyzers, _ := planAnalyzers(reg, cfg.Analyzers, cfg.Crawl.StripQuery)
+
+	batch := analyze.Run(context.Background(), analyzers, result)
+	pipeline := analyze.NewPipeline(analyzers)
+	for _, p := range result.Pages {
+		pipeline.OnPage(context.Background(), p)
+	}
+	result.ReleaseBodies()
+	streamed := pipeline.Finish(context.Background(), result)
+
+	got, _ := json.Marshal(streamed)
+	want, _ := json.Marshal(batch)
+	if string(got) != string(want) {
+		t.Errorf("streamed issues differ from batch analysis of the same crawl\n got  %s\n want %s", got, want)
 	}
 }
