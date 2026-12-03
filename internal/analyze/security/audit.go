@@ -13,13 +13,17 @@ import (
 type host struct {
 	name  string
 	pages []*crawler.Page
+	// facts holds what AnalyzePage recorded per page: true where the markup sets a referrer
+	// policy (a <meta name="referrer">).
+	facts analyze.Facts
 }
 
 // auditSite runs the opt-in audit checks once per crawled host. Hosts are visited in
 // first-seen order so a report's findings are stable across runs.
-func (a Analyzer) auditSite(result *crawler.Result) []analyze.Issue {
+func (a Analyzer) auditSite(result *crawler.Result, facts analyze.Facts) []analyze.Issue {
 	var issues []analyze.Issue
 	for _, h := range groupByHost(result) {
+		h.facts = facts
 		issues = append(issues, h.auditTLS()...)
 		issues = append(issues, h.auditCookies()...)
 		issues = append(issues, h.auditHeaders()...)

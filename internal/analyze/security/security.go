@@ -59,16 +59,32 @@ func (Analyzer) Description() string {
 	return "Security headers (HSTS, CSP, X-Content-Type-Options), insecure forms, and — with --security-audit — TLS, certificate, and cookie checks"
 }
 
-func (a Analyzer) Analyze(_ context.Context, result *crawler.Result) []analyze.Issue {
-	issues := analyze.EachPage(result, a.analyzePage)
-	if a.audit {
-		issues = append(issues, a.auditSite(result)...)
+var _ analyze.PageAnalyzer = Analyzer{}
+
+func (a Analyzer) Analyze(ctx context.Context, result *crawler.Result) []analyze.Issue {
+	return analyze.RunPages(ctx, a, result)
+}
+
+// AnalyzePage runs the baseline per-page checks. With the audit on, it also records whether
+// the page sets a referrer policy in markup, the one thing the host-wide audit reads from a DOM.
+func (a Analyzer) AnalyzePage(_ context.Context, p *crawler.Page) ([]analyze.Issue, any) {
+	var facts any
+	if a.audit && hasMetaReferrer(p) {
+		facts = true
 	}
-	return issues
+	return a.analyzePage(p), facts
+}
+
+// Finish runs the opt-in audit, once per host.
+func (a Analyzer) Finish(_ context.Context, result *crawler.Result, facts analyze.Facts) []analyze.Issue {
+	if !a.audit {
+		return nil
+	}
+	return a.auditSite(result, facts)
 }
 
 func (a Analyzer) analyzePage(p *crawler.Page) []analyze.Issue {
-	if !p.IsHTML() || p.StatusCode != 200 {
+	if !p.IsHTML() || p.StatusCode != 200 || p.Doc == nil {
 		return nil
 	}
 	final := p.FinalURL

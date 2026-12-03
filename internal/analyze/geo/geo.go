@@ -94,11 +94,35 @@ func (Analyzer) Description() string {
 	return "Generative Engine Optimization: AI-crawler robots.txt policy, /llms.txt presence, author/date/main-content citability, JS-dependent content, and quotable-data density"
 }
 
+var _ analyze.PageAnalyzer = Analyzer{}
+
 func (a Analyzer) Analyze(ctx context.Context, result *crawler.Result) []analyze.Issue {
+	return analyze.RunPages(ctx, a, result)
+}
+
+// AnalyzePage runs the per-page citability checks. It keeps their issues as facts rather than
+// returning them, because the report lists the site-wide findings (crawler policy, llms.txt)
+// first; Finish emits those and then the per-page ones in crawl order.
+func (a Analyzer) AnalyzePage(_ context.Context, p *crawler.Page) ([]analyze.Issue, any) {
+	if p.Doc == nil {
+		return nil, nil
+	}
+	if issues := a.analyzePage(p); len(issues) > 0 {
+		return nil, issues
+	}
+	return nil, nil
+}
+
+// Finish reports the AI-crawler policy and llms.txt, then each page's findings.
+func (a Analyzer) Finish(ctx context.Context, result *crawler.Result, facts analyze.Facts) []analyze.Issue {
 	var issues []analyze.Issue
 	issues = append(issues, a.crawlerPolicy(result)...)
 	issues = append(issues, a.llmsTxt(ctx, result)...)
-	issues = append(issues, analyze.EachPage(result, a.analyzePage)...)
+	for _, p := range result.Pages {
+		if pi, ok := facts[p].([]analyze.Issue); ok {
+			issues = append(issues, pi...)
+		}
+	}
 	return issues
 }
 

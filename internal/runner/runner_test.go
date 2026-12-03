@@ -456,7 +456,7 @@ func TestRunCheckExternal(t *testing.T) {
 
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/robots.txt", "/sitemap.xml", "/sitemap_index.xml":
+		case "/robots.txt", "/sitemap.xml", "/sitemap_index.xml", "/missing.png":
 			http.NotFound(w, r)
 		case "/", "/about":
 			w.Header().Set("Content-Type", "text/html")
@@ -558,27 +558,39 @@ func otherHost(u string) string {
 
 // streamingAnalyzers are the analyzers that implement analyze.PageAnalyzer.
 var streamingAnalyzers = []string{"seo", "redirects", "images", "urls", "tracking", "utm", "aeo", "botwall",
-	"robots", "perf", "content", "duplicates", "amp", "pagination", "hreflang"}
+	"robots", "perf", "content", "duplicates", "amp", "pagination", "hreflang",
+	"links", "security", "landing", "datalayer", "consent", "sitemap", "geo"}
+
+// equivalenceRegistry turns on the opt-in passes whose findings come from facts recorded
+// during the crawl: the security audit (a meta referrer policy) and the external check (the
+// resources a page loads).
+func equivalenceRegistry(cfg config.Config) RegistryOptions {
+	return RegistryOptions{SecurityAudit: true, CheckExternal: true, IgnoreExternalTagging: cfg.Analyzers.IgnoreExternalTagging}
+}
 
 // equivalenceSite serves pages that trip each streaming analyzer: missing titles, images
-// without alt text, a redirect, UTM-tagged links, a GTM snippet, a long URL, and a bot
+// without alt text, a broken image, a redirect, UTM-tagged links to a landing page, a GTM
+// snippet with a late consent default, a long URL, an article without an author, and a bot
 // challenge page.
 func equivalenceSite(t *testing.T) *httptest.Server {
 	t.Helper()
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Strict-Transport-Security", "max-age=60")
 		switch r.URL.Path {
-		case "/robots.txt", "/sitemap.xml", "/sitemap_index.xml":
+		case "/robots.txt", "/sitemap.xml", "/sitemap_index.xml", "/missing.png":
 			http.NotFound(w, r)
 		case "/":
 			fmt.Fprint(w, `<html><head><title>Home of the equivalence test site</title>
 <link rel="amphtml" href="/amp"><link rel="next" href="/page2">
 <link rel="alternate" hreflang="en" href="/"><link rel="alternate" hreflang="de" href="/de">
-<script>(function(w,d,s,l,i){})(window,document,'script','dataLayer','GTM-ABC123');</script></head>
-<body><h1>Home</h1><img src="/logo.png">
+<meta name="referrer" content="strict-origin">
+<script>(function(w,d,s,l,i){var u='https://www.googletagmanager.com/gtm.js?id='+i})(window,document,'script','dataLayer','GTM-ABC123');</script>
+<script>gtag('consent', 'default', {'ad_storage': 'granted'});</script></head>
+<body><h1>Home</h1><img src="/logo.png"><img src="/missing.png" alt="gone">
 <a href="/a">a</a> <a href="/old">old</a> <a href="/challenge">c</a>
 <a href="/amp">amp</a> <a href="/page2">2</a> <a href="/de">de</a> <a href="/d1">d1</a> <a href="/d2">d2</a>
-<a href="/a?utm_source=news&utm_medium=email">tagged</a>
+<a href="/a?utm_source=news&utm_medium=email&utm_campaign=crawler+audit">tagged</a>
 <a href="/a-very-long-url-path-segment-that-goes-on/and-on/and_has_Underscores_And_CAPS?x=1&y=2&z=3">long</a>
 </body></html>`)
 		case "/a":
@@ -587,7 +599,7 @@ func equivalenceSite(t *testing.T) *httptest.Server {
 			http.Redirect(w, r, "/b", http.StatusMovedPermanently)
 		case "/b":
 			fmt.Fprint(w, `<html><head><title>`+strings.Repeat("A very long page title ", 6)+`</title></head><body><h1>B</h1><h1>Second H1</h1>
-<h2>How does the crawler work?</h2><p>It fetches pages.</p><h2>What does it check?</h2><p>SEO.</p><h2>Why use it?</h2><p>Audits.</p></body></html>`)
+<article><h2>How does the crawler work?</h2><p>It fetches pages.</p><h2>What does it check?</h2><p>SEO.</p><h2>Why use it?</h2><p>Audits.</p></article></body></html>`)
 		case "/amp":
 			fmt.Fprint(w, `<html amp><head><title>AMP version of home</title></head><body>amp</body></html>`)
 		case "/de":
@@ -615,6 +627,8 @@ func TestRunStreamingMatchesBatchAnalysis(t *testing.T) {
 	cfg := config.Default()
 	cfg.Crawl.Concurrency = 1 // a fixed crawl order, so both runs list pages identically
 	cfg.Analyzers.Enabled = streamingAnalyzers
+	cfg.Analyzers.SecurityAudit = true
+	cfg.Analyzers.CheckExternal = true
 	cfg.Output.PerPageInfo = true
 
 	rep, err := Run(context.Background(), cfg, site.URL)
@@ -630,7 +644,7 @@ func TestRunStreamingMatchesBatchAnalysis(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg := BuildRegistry(crawler.NewHTTPFetcher(opts), RegistryOptions{IgnoreExternalTagging: cfg.Analyzers.IgnoreExternalTagging})
+	reg := BuildRegistry(crawler.NewHTTPFetcher(opts), equivalenceRegistry(cfg))
 	analyzers, _ := planAnalyzers(reg, cfg.Analyzers, cfg.Crawl.StripQuery)
 	if !analyze.NewPipeline(analyzers).Streams() {
 		t.Fatalf("not every analyzer in %v streams", streamingAnalyzers)
@@ -652,6 +666,19 @@ func TestRunStreamingMatchesBatchAnalysis(t *testing.T) {
 		if !reported[name] {
 			t.Errorf("the fixture trips no %s finding, so this test proves nothing for it", name)
 		}
+	}
+	// Findings that exist only if facts recorded during the crawl reached Finish.
+	codes := map[string]bool{}
+	for _, is := range batch {
+		codes[is.Code] = true
+	}
+	for _, code := range []string{"resource-broken", "landing-missing-title", "consent-mode-after-tags", "geo-missing-author", "security-hsts-no-subdomains"} {
+		if !codes[code] {
+			t.Errorf("the fixture trips no %s finding", code)
+		}
+	}
+	if codes["security-missing-referrer-policy"] {
+		t.Error("security-missing-referrer-policy reported, but the home page sets a meta referrer policy")
 	}
 }
 
@@ -686,7 +713,7 @@ func TestStreamingMatchesBatchOnOneCrawl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg := BuildRegistry(crawler.NewHTTPFetcher(opts), RegistryOptions{IgnoreExternalTagging: cfg.Analyzers.IgnoreExternalTagging})
+	reg := BuildRegistry(crawler.NewHTTPFetcher(opts), equivalenceRegistry(cfg))
 	analyzers, _ := planAnalyzers(reg, cfg.Analyzers, cfg.Crawl.StripQuery)
 
 	batch := analyze.Run(context.Background(), analyzers, result)

@@ -66,9 +66,35 @@ type site struct {
 	loaderLate bool // a consent default was declared after the tag loader on some page
 }
 
-func (a Analyzer) Analyze(_ context.Context, result *crawler.Result) []analyze.Issue {
+var _ analyze.PageAnalyzer = Analyzer{}
+
+func (a Analyzer) Analyze(ctx context.Context, result *crawler.Result) []analyze.Issue {
+	return analyze.RunPages(ctx, a, result)
+}
+
+// pageSignals is what one page's markup says about consent. AnalyzePage reads it from the DOM;
+// Finish folds every page's signals into its host's view.
+type pageSignals struct {
+	cmp        string
+	cmpFound   bool
+	trackers   bool
+	mode       consentMode
+	loaderLate bool // a consent default is declared after the tag loader on this page
+}
+
+// AnalyzePage records the page's consent signals; every finding is per host, from Finish.
+func (a Analyzer) AnalyzePage(_ context.Context, p *crawler.Page) ([]analyze.Issue, any) {
+	if !p.IsHTML() || p.StatusCode != 200 || p.Doc == nil {
+		return nil, nil
+	}
+	return nil, readSignals(p.Doc)
+}
+
+// Finish groups the crawl by host and reports each host's consent configuration and
+// pre-consent cookies and beacons.
+func (a Analyzer) Finish(_ context.Context, result *crawler.Result, facts analyze.Facts) []analyze.Issue {
 	var issues []analyze.Issue
-	for _, s := range collect(result) {
+	for _, s := range collect(result, facts) {
 		issues = append(issues, s.checkConfiguration()...)
 		issues = append(issues, s.checkPreConsentCookies()...)
 		issues = append(issues, s.checkPreConsentBeacons()...)
@@ -78,7 +104,7 @@ func (a Analyzer) Analyze(_ context.Context, result *crawler.Result) []analyze.I
 
 // collect groups pages by host and folds each host's per-page consent signals into one view.
 // Hosts are returned in first-seen order so findings are stable across runs.
-func collect(result *crawler.Result) []*site {
+func collect(result *crawler.Result, facts analyze.Facts) []*site {
 	var order []string
 	byHost := map[string]*site{}
 
@@ -97,7 +123,9 @@ func collect(result *crawler.Result) []*site {
 			order = append(order, u.Host)
 		}
 		s.pages = append(s.pages, p)
-		s.absorb(p)
+		if sig, ok := facts[p].(pageSignals); ok {
+			s.absorb(p, sig)
+		}
 	}
 
 	out := make([]*site, 0, len(order))
@@ -107,32 +135,35 @@ func collect(result *crawler.Result) []*site {
 	return out
 }
 
-// absorb folds one page's markup signals into the host's view. Signals are unioned rather
+// readSignals reads one page's consent signals from its markup.
+func readSignals(doc *goquery.Document) pageSignals {
+	blob := codeBlob(doc)
+	lower := strings.ToLower(blob)
+	var sig pageSignals
+	sig.cmp, sig.cmpFound = detectCMP(lower)
+	sig.trackers = hasTrackers(lower)
+	sig.mode = parseConsentMode(blob)
+	sig.loaderLate = consentDeclaredAfterLoader(doc)
+	return sig
+}
+
+// absorb folds one HTML 200 page's signals into the host's view. Signals are unioned rather
 // than overwritten: a CMP or a consent default present on any page counts for the host, which
 // is the right reading when a banner is injected by a script that only some pages load.
-func (s *site) absorb(p *crawler.Page) {
-	if !p.IsHTML() || p.StatusCode != 200 {
-		return
-	}
+func (s *site) absorb(p *crawler.Page, sig pageSignals) {
 	if s.ref == "" {
 		s.ref = p.FinalURL
 	}
-
-	blob := codeBlob(p.Doc)
-	lower := strings.ToLower(blob)
-
-	if !s.cmpFound {
-		if name, ok := detectCMP(lower); ok {
-			s.cmp, s.cmpFound = name, true
-		}
+	if !s.cmpFound && sig.cmpFound {
+		s.cmp, s.cmpFound = sig.cmp, true
 	}
-	if hasTrackers(lower) {
+	if sig.trackers {
 		s.trackers = true
 	}
-	if m := parseConsentMode(blob); m.hasDefault && !s.modeFound {
-		s.mode, s.modeFound = m, true
+	if sig.mode.hasDefault && !s.modeFound {
+		s.mode, s.modeFound = sig.mode, true
 	}
-	if s.modeFound && consentDeclaredAfterLoader(p.Doc) {
+	if s.modeFound && sig.loaderLate {
 		s.loaderLate = true
 	}
 }

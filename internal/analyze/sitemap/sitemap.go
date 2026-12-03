@@ -297,7 +297,20 @@ func maybeGunzip(smURL string, page *crawler.Page) ([]byte, error) {
 	return io.ReadAll(r)
 }
 
+var _ analyze.PageAnalyzer = Analyzer{}
+
 func (a Analyzer) Analyze(ctx context.Context, result *crawler.Result) []analyze.Issue {
+	return analyze.RunPages(ctx, a, result)
+}
+
+// AnalyzePage does nothing: the sitemap checks need only the crawled URLs and their status,
+// which Finish reads after the crawl.
+func (Analyzer) AnalyzePage(context.Context, *crawler.Page) ([]analyze.Issue, any) {
+	return nil, nil
+}
+
+// Finish fetches the sitemaps (unless the runner already did) and compares them with the crawl.
+func (a Analyzer) Finish(ctx context.Context, result *crawler.Result, _ analyze.Facts) []analyze.Issue {
 	seed, err := url.Parse(result.Seed)
 	if err != nil {
 		return nil
