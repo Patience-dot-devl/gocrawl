@@ -33,7 +33,28 @@ func (Analyzer) Description() string {
 // maxAnchorSample caps how many distinct inbound anchor texts are reported per page.
 const maxAnchorSample = 10
 
+var _ analyze.PageAnalyzer = Analyzer{}
+
 func (a Analyzer) Analyze(ctx context.Context, result *crawler.Result) []analyze.Issue {
+	return analyze.RunPages(ctx, a, result)
+}
+
+// AnalyzePage reports nothing on its own: every links finding compares a page's links with
+// the rest of the crawl. With the external check on, it keeps the resources the page loads
+// (images, scripts, stylesheets), which only its DOM lists, as facts for Finish.
+func (a Analyzer) AnalyzePage(_ context.Context, p *crawler.Page) ([]analyze.Issue, any) {
+	if a.check == nil || !p.IsHTML() || p.Doc == nil {
+		return nil, nil
+	}
+	if res := pageResources(p); len(res) > 0 {
+		return nil, res
+	}
+	return nil, nil
+}
+
+// Finish checks every page's links against the crawl, counts inbound links, and runs the
+// external check.
+func (a Analyzer) Finish(ctx context.Context, result *crawler.Result, facts analyze.Facts) []analyze.Issue {
 	inbound := analyze.Inbound(result)
 	var issues []analyze.Issue
 	for _, p := range result.Pages {
@@ -109,7 +130,7 @@ func (a Analyzer) Analyze(ctx context.Context, result *crawler.Result) []analyze
 		})
 	}
 	if a.check != nil {
-		issues = append(issues, a.checkExternal(ctx, result)...)
+		issues = append(issues, a.checkExternal(ctx, result, facts)...)
 	}
 	return issues
 }

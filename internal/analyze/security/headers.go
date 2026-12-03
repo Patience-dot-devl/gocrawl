@@ -54,7 +54,7 @@ func (h host) auditHeaders() []analyze.Issue {
 		}
 	}
 
-	if hdr.Get("Referrer-Policy") == "" && !hasMetaReferrer(p) {
+	if hdr.Get("Referrer-Policy") == "" && h.facts[p] != true {
 		add(analyze.Info, "security-missing-referrer-policy",
 			"Response sets no Referrer-Policy header", nil)
 	}

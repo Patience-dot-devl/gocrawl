@@ -14,11 +14,10 @@ All notable changes to `gocrawl` are documented here. The format is based on
 
 - Analyzers can now run while the crawl runs: each page is analyzed as soon as it is fetched,
   and when every selected analyzer works this way the page's HTML and parsed DOM are dropped
-  right away instead of being held until the crawl ends. `seo`, `redirects`, `images`, `urls`,
-  `tracking`, `utm`, `aeo`, `botwall`, `robots`, `perf`, `content`, `duplicates`, `amp`,
-  `pagination` and `hreflang` do so now. A 20,000-page crawl with the first eight peaked at
-  306 MB instead of 1,288 MB, with identical findings. A default crawl still keeps pages in
-  memory until the remaining analyzers move over. Findings and their order are unchanged.
+  right away instead of being held until the crawl ends. All analyzers but `structured`,
+  `shopify` and `wordpress` do so now. A 20,000-page crawl with the other 22 analyzers peaked at
+  632 MB instead of 1,921 MB, with identical findings. A default crawl still keeps pages in
+  memory until those three move over. Findings and their order are unchanged.
 
 ## [1.0.0-beta.3] - 2026-11-26
 

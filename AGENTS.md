@@ -139,10 +139,13 @@ as the crawl's per-page hook. When **every** selected analyzer streams, the craw
 page's body and DOM right after the hook (`crawler.Options.DropBodies`); one non-streaming
 analyzer keeps them all. Issues come out in registry order, then crawl order, as before.
 Streaming so far: `seo`, `redirects`, `images`, `urls`, `tracking`, `utm`, `aeo`, `botwall`,
-`robots`, `perf`, `content`, `duplicates`, `amp`, `pagination`, `hreflang`. A cross-page check
-keeps what it needs per page as facts (word counts, content hashes, hreflang clusters,
-`amphtml` and `next`/`prev` hrefs) and does its lookups in `Finish`; to keep the old output
-order, `amp` and `pagination` emit everything from `Finish` in crawl order. The rest move next (design: `docs/superpowers/specs/`, streaming analysis and a
+`robots`, `perf`, `content`, `duplicates`, `amp`, `pagination`, `hreflang`, `links`, `security`,
+`landing`, `datalayer`, `consent`, `sitemap`, `geo`. A cross-page check keeps what it needs per
+page as facts (word counts, content hashes, hreflang clusters, `amphtml` and `next`/`prev`
+hrefs, the resources a page loads, a page's consent and landing-page signals) and does its
+lookups in `Finish`; to keep the old output order, `amp`, `pagination`, `landing` and `geo`
+emit everything from `Finish` in crawl order. Still to move: `structured`, `shopify` and
+`wordpress` (design: `docs/superpowers/specs/`, streaming analysis and a
 crawl database). `runner.TestRunStreamingMatchesBatchAnalysis` checks every streaming analyzer
 gives the same issues streamed, with bodies dropped, as analyzed after the crawl (and
 `TestStreamingMatchesBatchOnOneCrawl` byte for byte on one crawl); add a new one to
