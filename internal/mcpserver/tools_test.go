@@ -12,6 +12,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/Patience-dot-devl/gocrawl/internal/crawler"
+	"github.com/Patience-dot-devl/gocrawl/internal/render"
 	"github.com/Patience-dot-devl/gocrawl/internal/runner"
 )
 
@@ -274,6 +276,15 @@ func TestCrawlToolHeadlessRendersPages(t *testing.T) {
 	if !hasBrowser() {
 		t.Skip("no Chromium-class browser available on PATH")
 	}
+	// A browser on PATH may still fail to launch, e.g. Chromium's sandbox on Ubuntu 23.10+
+	// where AppArmor restricts unprivileged user namespaces. Skip then, as internal/render's
+	// headless tests do, rather than report the environment as a gocrawl failure.
+	probe, err := render.NewHeadlessFetcher(crawler.DefaultOptions())
+	if err != nil {
+		t.Skipf("could not launch headless browser: %v", err)
+	}
+	_ = probe.Close()
+
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/robots.txt" {
 			fmt.Fprint(w, "User-agent: *\nAllow: /\n")
