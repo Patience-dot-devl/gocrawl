@@ -559,7 +559,8 @@ func otherHost(u string) string {
 // streamingAnalyzers are the analyzers that implement analyze.PageAnalyzer.
 var streamingAnalyzers = []string{"seo", "redirects", "images", "urls", "tracking", "utm", "aeo", "botwall",
 	"robots", "perf", "content", "duplicates", "amp", "pagination", "hreflang",
-	"links", "security", "landing", "datalayer", "consent", "sitemap", "geo"}
+	"links", "security", "landing", "datalayer", "consent", "sitemap", "geo",
+	"structured", "shopify", "wordpress"}
 
 // equivalenceRegistry turns on the opt-in passes whose findings come from facts recorded
 // during the crawl: the security audit (a meta referrer policy) and the external check (the
@@ -584,12 +585,14 @@ func equivalenceSite(t *testing.T) *httptest.Server {
 			fmt.Fprint(w, `<html><head><title>Home of the equivalence test site</title>
 <link rel="amphtml" href="/amp"><link rel="next" href="/page2">
 <link rel="alternate" hreflang="en" href="/"><link rel="alternate" hreflang="de" href="/de">
-<meta name="referrer" content="strict-origin">
+<meta name="referrer" content="strict-origin"><meta name="generator" content="WordPress 6.4.2">
+<script>Shopify.theme = {"name":"Dawn","id":123};</script>
 <script>(function(w,d,s,l,i){var u='https://www.googletagmanager.com/gtm.js?id='+i})(window,document,'script','dataLayer','GTM-ABC123');</script>
 <script>gtag('consent', 'default', {'ad_storage': 'granted'});</script></head>
 <body><h1>Home</h1><img src="/logo.png"><img src="/missing.png" alt="gone">
 <a href="/a">a</a> <a href="/old">old</a> <a href="/challenge">c</a>
 <a href="/amp">amp</a> <a href="/page2">2</a> <a href="/de">de</a> <a href="/d1">d1</a> <a href="/d2">d2</a>
+<a href="/products/tee">tee</a> <a href="/products/tee-red">red</a> <a href="/blog?p=12">post</a>
 <a href="/a?utm_source=news&utm_medium=email&utm_campaign=crawler+audit">tagged</a>
 <a href="/a-very-long-url-path-segment-that-goes-on/and-on/and_has_Underscores_And_CAPS?x=1&y=2&z=3">long</a>
 </body></html>`)
@@ -602,6 +605,13 @@ func equivalenceSite(t *testing.T) *httptest.Server {
 <article><h2>How does the crawler work?</h2><p>It fetches pages.</p><h2>What does it check?</h2><p>SEO.</p><h2>Why use it?</h2><p>Audits.</p></article></body></html>`)
 		case "/amp":
 			fmt.Fprint(w, `<html amp><head><title>AMP version of home</title></head><body>amp</body></html>`)
+		case "/products/tee":
+			fmt.Fprint(w, `<html><head><title>Tee in the equivalence test shop</title>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Tee"}</script></head>
+<body><h1>Tee</h1><form><span>$10.00</span><button>Add to cart</button></form></body></html>`)
+		case "/products/tee-red":
+			fmt.Fprint(w, `<html><head><title>Red tee in the equivalence test shop</title><link rel="canonical" href="/products/tee"></head>
+<body><h1>Red tee</h1><form><span>$10.00</span><button>Add to cart</button></form></body></html>`)
 		case "/de":
 			fmt.Fprint(w, `<html><head><title>Deutsche Startseite der Testseite</title><link rel="alternate" hreflang="de" href="/de"></head><body><h1>De</h1></body></html>`)
 		case "/d1", "/d2":
@@ -672,7 +682,8 @@ func TestRunStreamingMatchesBatchAnalysis(t *testing.T) {
 	for _, is := range batch {
 		codes[is.Code] = true
 	}
-	for _, code := range []string{"resource-broken", "landing-missing-title", "consent-mode-after-tags", "geo-missing-author", "security-hsts-no-subdomains"} {
+	for _, code := range []string{"resource-broken", "landing-missing-title", "consent-mode-after-tags", "geo-missing-author", "security-hsts-no-subdomains",
+		"structured-opportunity", "structured-missing-recommended", "shopify-detected", "shopify-template-schema-gap", "wp-detected", "wp-ugly-permalink"} {
 		if !codes[code] {
 			t.Errorf("the fixture trips no %s finding", code)
 		}

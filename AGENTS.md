@@ -138,14 +138,15 @@ type PageAnalyzer interface {
 as the crawl's per-page hook. When **every** selected analyzer streams, the crawl drops each
 page's body and DOM right after the hook (`crawler.Options.DropBodies`); one non-streaming
 analyzer keeps them all. Issues come out in registry order, then crawl order, as before.
-Streaming so far: `seo`, `redirects`, `images`, `urls`, `tracking`, `utm`, `aeo`, `botwall`,
-`robots`, `perf`, `content`, `duplicates`, `amp`, `pagination`, `hreflang`, `links`, `security`,
-`landing`, `datalayer`, `consent`, `sitemap`, `geo`. A cross-page check keeps what it needs per
-page as facts (word counts, content hashes, hreflang clusters, `amphtml` and `next`/`prev`
-hrefs, the resources a page loads, a page's consent and landing-page signals) and does its
-lookups in `Finish`; to keep the old output order, `amp`, `pagination`, `landing` and `geo`
-emit everything from `Finish` in crawl order. Still to move: `structured`, `shopify` and
-`wordpress` (design: `docs/superpowers/specs/`, streaming analysis and a
+Every registered analyzer streams, so a crawl drops page bodies unless a plain `Analyzer` is
+added. A cross-page check keeps what it needs per page as facts (word counts, content hashes,
+hreflang clusters, `amphtml` and `next`/`prev` hrefs, canonical URLs, the resources a page
+loads, consent, landing-page and CMS signals) and does its lookups in `Finish`. A check whose
+per-page findings followed site-wide ones (`amp`, `pagination`, `landing`, `geo`, `shopify`,
+`wordpress`) keeps them as facts and emits everything from `Finish` in crawl order; one that
+added to a crawl-wide accumulator (`structured`) records its additions per page and replays
+them in crawl order. Stage 2 moves this data into a per-crawl database (design:
+`docs/superpowers/specs/`, streaming analysis and a
 crawl database). `runner.TestRunStreamingMatchesBatchAnalysis` checks every streaming analyzer
 gives the same issues streamed, with bodies dropped, as analyzed after the crawl (and
 `TestStreamingMatchesBatchOnOneCrawl` byte for byte on one crawl); add a new one to

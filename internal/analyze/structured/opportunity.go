@@ -76,18 +76,17 @@ func newOpportunities() *opportunities {
 	return &opportunities{groups: make(map[opportunityKey]*opportunityGroup)}
 }
 
-// add records that page p earns no rich result for typ, through the given gap kind. missing
+// addResolved records that a page earns no rich result for typ, through the given gap kind. missing
 // lists the absent required fields of an ineligible node and is nil for an absent gap. A page
 // open to noindex adds nothing, since schema on it can earn nothing. Pages are counted once per
 // canonical URL, and the section comes from the canonical too, so a product reached at
 // /products/<h> and /collections/<c>/products/<h> is one page in one group. Membership is a
 // set, so the result does not depend on the order pages arrive in. When the canonical page was
 // crawled too, issues keeps only the gaps it reported itself (see crawledCanonicals).
-func (o *opportunities) add(p *crawler.Page, typ, gap string, missing []string) {
-	if !analyze.Indexable(p) {
-		return
-	}
-	canonical := analyze.CanonicalURL(p)
+//
+// The page itself is not passed: oppRecorder.add checks indexability and resolves the canonical
+// URL while the page's DOM is in memory, and hands over canonical and finalURL.
+func (o *opportunities) addResolved(canonical, finalURL, typ, gap string, missing []string) {
 	key := opportunityKey{section: section(canonical), typ: typ, gap: gap}
 	g, ok := o.groups[key]
 	if !ok {
@@ -100,7 +99,7 @@ func (o *opportunities) add(p *crawler.Page, typ, gap string, missing []string) 
 		pg = &opportunityPage{canonical: canonical, key: ck, missing: make(map[string]bool)}
 		g.pages[ck] = pg
 	}
-	if analyze.URLKey(p.FinalURL) == ck {
+	if analyze.URLKey(finalURL) == ck {
 		pg.self = true
 	}
 	for _, f := range missing {
@@ -113,14 +112,14 @@ func (o *opportunities) add(p *crawler.Page, typ, gap string, missing []string) 
 // duplicate that points at it may lack markup the canonical page has (a variant URL without
 // the Product block, say), so a gap reported only by duplicates is dropped when the canonical
 // page was checked and did not report it.
-func crawledCanonicals(result *crawler.Result) map[string]bool {
+//
+// Whether a page is its own canonical was recorded by AnalyzePage, which could still read the
+// page's <link rel="canonical">.
+func crawledCanonicals(result *crawler.Result, facts analyze.Facts) map[string]bool {
 	out := make(map[string]bool)
 	for _, p := range result.Pages {
-		if !p.IsHTML() || p.StatusCode != 200 {
-			continue
-		}
-		if k := analyze.URLKey(p.FinalURL); analyze.URLKey(analyze.CanonicalURL(p)) == k {
-			out[k] = true
+		if rec, ok := facts[p].(*pageRecord); ok && rec.checked && analyze.URLKey(rec.canonical) == analyze.URLKey(p.FinalURL) {
+			out[analyze.URLKey(p.FinalURL)] = true
 		}
 	}
 	return out
@@ -166,16 +165,16 @@ type rankedOpportunity struct {
 
 // issues ranks the accumulated opportunities and renders the top maxOpportunities as issues
 // attached to the site base URL. Inbound links to every crawled URL sharing a canonical are
-// pooled onto that canonical page.
-func (o *opportunities) issues(result *crawler.Result) []analyze.Issue {
+// pooled onto that canonical page; facts carry each page's canonical (see canonicalOf).
+func (o *opportunities) issues(result *crawler.Result, facts analyze.Facts) []analyze.Issue {
 	if len(o.groups) == 0 {
 		return nil
 	}
 	pooled := make(map[string]int)
 	for p, in := range analyze.Inbound(result) {
-		pooled[analyze.URLKey(analyze.CanonicalURL(p))] += in.Count
+		pooled[analyze.URLKey(canonicalOf(p, facts))] += in.Count
 	}
-	checked := crawledCanonicals(result)
+	checked := crawledCanonicals(result, facts)
 
 	ranked := make([]rankedOpportunity, 0, len(o.groups))
 	for key, g := range o.groups {

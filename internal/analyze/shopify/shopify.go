@@ -11,6 +11,7 @@ import (
 	"context"
 	jsonv2 "encoding/json/v2"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -50,8 +51,56 @@ func (Analyzer) Description() string {
 	return "Shopify detection plus store-specific checks: per-template structured-data coverage, theme/app schema conflicts, flattened product variants, and crawlable utility and faceted URLs"
 }
 
+var _ analyze.PageAnalyzer = Analyzer{}
+
 func (a Analyzer) Analyze(ctx context.Context, result *crawler.Result) []analyze.Issue {
-	s := detect(result)
+	return analyze.RunPages(ctx, a, result)
+}
+
+// pageFacts is what one HTML page contributes. Whether the site is a Shopify store is only
+// known after the crawl, and every finding waits on it, so AnalyzePage keeps the page's
+// fingerprints, template gaps and per-page findings, and Finish reports them if it is.
+type pageFacts struct {
+	signals        []string // the fingerprints found in the page source
+	theme, themeID string   // parsed from the Shopify.theme bootstrap object, if present
+	// checked is true for an HTML 200 page; gaps and canonical are set only then.
+	checked   bool
+	gaps      []int // indexes into expectations the page's template misses
+	canonical string
+	issues    []analyze.Issue
+}
+
+// AnalyzePage records the page's Shopify facts; all issues come from Finish.
+func (a Analyzer) AnalyzePage(_ context.Context, p *crawler.Page) ([]analyze.Issue, any) {
+	if !p.IsHTML() || p.Doc == nil {
+		return nil, nil
+	}
+	f := &pageFacts{}
+	html := pageHTML(p)
+	lower := strings.ToLower(html)
+	for _, fp := range strongFingerprints {
+		if strings.Contains(lower, fp) {
+			f.signals = append(f.signals, fp)
+		}
+	}
+	for _, fp := range weakFingerprints {
+		if strings.Contains(lower, fp) {
+			f.signals = append(f.signals, fp)
+		}
+	}
+	f.theme, f.themeID = parseTheme(html)
+	if p.StatusCode == 200 {
+		f.checked = true
+		f.gaps, f.canonical = templateGaps(p)
+		f.issues = a.analyzePage(p)
+	}
+	return nil, f
+}
+
+// Finish detects the store from every page's facts and, on a Shopify site, reports it, the
+// template gaps, each page's findings in crawl order, and the opt-in probe.
+func (a Analyzer) Finish(ctx context.Context, result *crawler.Result, facts analyze.Facts) []analyze.Issue {
+	s := detect(result, facts)
 	if !s.detected {
 		return nil
 	}
@@ -68,8 +117,12 @@ func (a Analyzer) Analyze(ctx context.Context, result *crawler.Result) []analyze
 		Analyzer: "shopify", URL: base, Severity: analyze.Info,
 		Code: "shopify-detected", Message: "Site is a Shopify storefront", Data: data,
 	}}
-	issues = append(issues, templateGapIssues(result, base)...)
-	issues = append(issues, analyze.EachPage(result, a.analyzePage)...)
+	issues = append(issues, templateGapIssues(result, facts, base)...)
+	for _, p := range result.Pages {
+		if f, ok := facts[p].(*pageFacts); ok {
+			issues = append(issues, f.issues...)
+		}
+	}
 	issues = append(issues, a.productsJSONProbe(ctx, base)...)
 	return issues
 }
@@ -110,9 +163,6 @@ func (a Analyzer) productsJSONProbe(ctx context.Context, base string) []analyze.
 // analyzePage runs the checks that are genuinely per page — a conflict or a flattened variant
 // is a property of one template render, not of the store.
 func (a Analyzer) analyzePage(p *crawler.Page) []analyze.Issue {
-	if !p.IsHTML() || p.StatusCode != 200 {
-		return nil
-	}
 	g, _ := schemaorg.Parse(p.Doc)
 	tmpl := Classify(p.FinalURL)
 	issues := schemaIssues(p, g, tmpl)
@@ -164,34 +214,29 @@ var (
 // injects. The object is flat, so matching up to the first closing brace is enough.
 var themeRe = regexp.MustCompile(`Shopify\.theme\s*=\s*(\{[^}]*\})`)
 
-// detect scans every crawled HTML page for Shopify fingerprints and aggregates what it finds.
-func detect(result *crawler.Result) site {
+// detect aggregates the Shopify fingerprints of every crawled page: the response headers, and
+// the fingerprints AnalyzePage found in each HTML page's source.
+func detect(result *crawler.Result, facts analyze.Facts) site {
 	s := site{signals: make(map[string]bool)}
 	for _, p := range result.Pages {
 		if p.Header.Get("X-ShopId") != "" || p.Header.Get("X-Shopify-Stage") != "" {
 			s.detected = true
 			s.signals["header"] = true
 		}
-		if !p.IsHTML() {
+		f, ok := facts[p].(*pageFacts)
+		if !ok {
 			continue
 		}
-		html := pageHTML(p)
-		lower := strings.ToLower(html)
-		for _, f := range strongFingerprints {
-			if strings.Contains(lower, f) {
+		for _, fp := range f.signals {
+			s.signals[fp] = true
+			// A weak fingerprint is not sufficient on its own (see the doc comment above):
+			// record it as a signal but do not flip s.detected.
+			if slices.Contains(strongFingerprints, fp) {
 				s.detected = true
-				s.signals[f] = true
-			}
-		}
-		for _, f := range weakFingerprints {
-			if strings.Contains(lower, f) {
-				// Not sufficient on its own (see the doc comment above); record it as a
-				// signal but do not flip s.detected.
-				s.signals[f] = true
 			}
 		}
 		if s.theme == "" {
-			s.theme, s.themeID = parseTheme(html)
+			s.theme, s.themeID = f.theme, f.themeID
 		}
 	}
 	return s
