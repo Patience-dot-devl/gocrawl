@@ -30,6 +30,28 @@ jobs:
       - name: Build
         run: go build ./...
 
+      # ubuntu-latest ships Chrome, but Ubuntu 23.10+ restricts unprivileged user namespaces
+      # through AppArmor, so Chrome's sandbox can't start ("No usable sandbox!") and the
+      # headless-rendering tests skip. Lift the restriction on the runner instead of adding
+      # --no-sandbox to gocrawl: the product keeps Chrome's sandbox, and the tests exercise it.
+      - name: Allow Chrome's sandbox
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
+      # The browser tests skip when no browser can launch, which is right on a developer
+      # machine without one but would hide a broken setup here. Run them verbosely and fail
+      # on any skip, so CI proves headless rendering (under -race) works on Linux.
+      - name: Headless browser tests
+        shell: bash
+        run: |
+          go test -race -count=1 -v -run '^(TestHeadlessFetch|TestLoginWindow)' ./internal/render/ | tee headless.log
+          if grep -- '--- SKIP' headless.log; then
+            echo "::error::headless browser tests skipped; Chrome could not launch on the runner"
+            exit 1
+          fi
+
       - name: Test
         run: go test -race ./...
 

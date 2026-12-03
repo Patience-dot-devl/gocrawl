@@ -169,3 +169,6 @@ make lint     # golangci-lint run
 
 CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs `go mod verify`,
 `go vet`, `go build`, `go test -race`, and golangci-lint on every push and PR to `main`.
+The headless-rendering tests in `internal/render` skip when no browser can launch; the Linux
+job lets Chrome's sandbox start (Ubuntu restricts unprivileged user namespaces through AppArmor)
+and fails if they skip, so headless rendering runs under `-race` in CI.
