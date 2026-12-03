@@ -29,14 +29,33 @@ type pageWords struct {
 	words int
 }
 
-func (a Analyzer) Analyze(_ context.Context, result *crawler.Result) []analyze.Issue {
+// Analyzer streams: each page's word count is taken during the crawl, and Finish compares
+// them with the crawl-wide average.
+var _ analyze.PageAnalyzer = Analyzer{}
+
+// Analyze runs the analyzer without streaming; runner.Run streams it through AnalyzePage.
+func (a Analyzer) Analyze(ctx context.Context, result *crawler.Result) []analyze.Issue {
+	return analyze.RunPages(ctx, a, result)
+}
+
+// AnalyzePage records the word count of an HTML page served with 200; other pages have no
+// facts and are left out of the average.
+func (Analyzer) AnalyzePage(_ context.Context, p *crawler.Page) ([]analyze.Issue, any) {
+	if !p.IsHTML() || p.StatusCode != 200 || p.Doc == nil {
+		return nil, nil
+	}
+	return nil, len(strings.Fields(p.Doc.Find("body").Text()))
+}
+
+// Finish flags thin pages and pages well below the crawl-wide average word count.
+func (Analyzer) Finish(_ context.Context, result *crawler.Result, facts analyze.Facts) []analyze.Issue {
 	var pages []pageWords
 	total := 0
 	for _, p := range result.Pages {
-		if !p.IsHTML() || p.StatusCode != 200 {
+		words, ok := facts[p].(int)
+		if !ok {
 			continue
 		}
-		words := len(strings.Fields(p.Doc.Find("body").Text()))
 		pages = append(pages, pageWords{url: p.FinalURL, words: words})
 		total += words
 	}

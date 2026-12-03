@@ -21,7 +21,22 @@ func (Analyzer) Description() string {
 	return "robots.txt presence, declared sitemaps, and disallow-rule violations"
 }
 
-func (a Analyzer) Analyze(_ context.Context, result *crawler.Result) []analyze.Issue {
+// Analyzer streams with nothing to do per page: it reads robots.txt data and page URLs, never page bodies, so all of its work is in
+// Finish and the crawl may drop page bodies.
+var _ analyze.PageAnalyzer = Analyzer{}
+
+// Analyze runs the analyzer without streaming; runner.Run streams it.
+func (a Analyzer) Analyze(ctx context.Context, result *crawler.Result) []analyze.Issue {
+	return analyze.RunPages(ctx, a, result)
+}
+
+// AnalyzePage implements analyze.PageAnalyzer; there is no per-page work.
+func (Analyzer) AnalyzePage(context.Context, *crawler.Page) ([]analyze.Issue, any) {
+	return nil, nil
+}
+
+// Finish runs every check, after the crawl.
+func (a Analyzer) Finish(_ context.Context, result *crawler.Result, _ analyze.Facts) []analyze.Issue {
 	var issues []analyze.Issue
 	// result.Opts.UserAgent alone would test against an identity the crawler never actually
 	// sends once UserAgents rotation supersedes it; NewUAPool(...).Default() is the UA really
