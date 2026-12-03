@@ -1,18 +1,18 @@
 ---
 id: "2026-11-26-disk-backed-crawl-data-design"
 title: "Streaming analysis and a crawl database"
-scope: "Proposal to analyze each page as it is fetched and drop its HTML, then keep crawl data in a per-crawl SQLite database; the base for the per-URL table, agent-sized MCP tools and resumable crawls"
+scope: "Approved plan to analyze each page as it is fetched and drop its HTML, then keep crawl data in a per-crawl SQLite database; the base for the per-URL table, agent-sized MCP tools and resumable crawls"
 topic: "spec"
 status: "current"
 superseded_by: []
-updated: 2026-11-26
+updated: 2026-12-03
 depends_on: []
 sources: []
 ---
 # Streaming analysis and a crawl database
 
 Date: 2026-11-26
-Status: proposed, waiting for review
+Status: approved 2026-12-03 with the recommended decisions; stage 1 in progress
 
 ## Problem
 
@@ -208,14 +208,14 @@ give me page 3", which is what SQL does. A 24% larger binary is the cost.
 - **Disk use.** A large crawl writes a database of tens of megabytes. Unsaved crawls delete it
   at the end.
 
-## Decisions wanted
+## Decisions
 
-1. **SQLite through `modernc.org/sqlite` (+4.6 MB)** as the crawl database, or bbolt (+0.1 MB)
-   with hand-built indexes. Recommended: SQLite.
-2. **Keep the JSON report** as the stored and exported format next to the database.
-   Recommended: yes; it is the contract `compare` and `render` read.
-3. **The two-phase `PageAnalyzer` interface** as the new way to write a check, documented in
-   `AGENTS.md` once stage 1 lands. Recommended: yes, with the adapter for unmigrated analyzers.
+Approved on 2026-12-03, each as recommended:
+
+1. **Crawl database:** SQLite through `modernc.org/sqlite` (+4.6 MB), not bbolt.
+2. **JSON report:** kept as the stored and exported format next to the database; it is the
+   contract `compare` and `render` read.
+3. **Analyzer interface:** the two-phase `PageAnalyzer` becomes the way to write a check,
+   documented in `AGENTS.md` once stage 1 lands, with the adapter for unmigrated analyzers.
 4. **Order of work:** stage 1, then stage 2, then the per-URL table, the MCP tools and resume
-   on top. Recommended as listed: stage 1 pays off alone, and each later stage builds on the
-   one before.
+   on top.
