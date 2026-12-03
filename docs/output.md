@@ -6,7 +6,7 @@ topic: "reference"
 status: "current"
 superseded_by: []
 updated: 2026-11-18
-depends_on: ["mcp.md", "analyzers.md", "storage.md", "configuration.md"]
+depends_on: ["mcp.md", "analyzers.md", "storage.md", "configuration.md", "presets.md"]
 sources: ["../internal/report/report.go", "../internal/sitemapgen", "../internal/analyze/analyze.go", "../internal/crawler/types.go"]
 ---
 # Output / report reference
@@ -266,6 +266,21 @@ gocrawl crawl https://example.com --format html --out report.html
 open report.html
 ```
 
+## Audit and PDF reports
+
+`--format audit` writes a styled, print-ready audit report: a cover with an overall score and
+grade, an executive summary with the top priorities, one scored page per area, and a
+methodology appendix. Findings are rolled up per issue code. `--format pdf` prints the same
+report to PDF through headless Chromium. Both are shaped by the crawl's
+[report preset](presets.md), which is recorded in the JSON report's `preset` field, next to
+`analyzers` (the analyzers that ran). The [Report presets](presets.md) guide covers the layout,
+the scoring and re-rendering.
+
+```sh
+gocrawl crawl https://example.com --preset seo --format audit --out seo-audit.html
+gocrawl render report.json --format pdf --preset site-health --out health.pdf
+```
+
 ## Re-rendering a saved report
 
 `gocrawl render <ref>` reads a JSON report you saved earlier and writes it out in another
@@ -286,7 +301,9 @@ gocrawl render latest --out report.html                              # and rende
 ```
 
 Flags mirror `crawl`'s output flags: `--out`/`-o` (default stdout), `--format`/`-f` (default
-`html`), and `--sitemap`; `--store-dir` selects a non-default store when resolving a crawl ID.
+`html`; also `json`, `csv`, `audit`, `pdf`), and `--sitemap`; `--preset`/`-p` draws an `audit` or
+`pdf` report with another [preset](presets.md); `--store-dir` selects a non-default store when
+resolving a crawl ID.
 Because the JSON report carries the [`site_map`](#json-schema) tree, the HTML **Site map** tab
 is reproduced too. Only the page bodies aren't stored (see below), so re-rendering can't run
 new analyzers — for that, recrawl.

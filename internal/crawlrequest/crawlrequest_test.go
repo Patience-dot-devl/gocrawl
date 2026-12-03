@@ -243,3 +243,26 @@ func TestToConfig_RejectsUnparsableSeedWithoutEchoingIt(t *testing.T) {
 		}
 	}
 }
+
+func TestToConfigPreset(t *testing.T) {
+	cfg, _, err := Params{URL: "example.com", Preset: "geo"}.ToConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Preset != "geo" || !cfg.Analyzers.Specialized || len(cfg.Analyzers.Enabled) == 0 {
+		t.Errorf("geo preset not applied: preset %q, analyzers %+v", cfg.Preset, cfg.Analyzers)
+	}
+
+	off := false
+	cfg, _, err = Params{URL: "example.com", Preset: "geo", Analyzers: []string{"aeo"}, Specialized: &off}.ToConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Analyzers.Enabled) != 1 || cfg.Analyzers.Specialized {
+		t.Errorf("explicit options did not override the preset: %+v", cfg.Analyzers)
+	}
+
+	if _, _, err := (Params{URL: "example.com", Preset: "nope"}).ToConfig(); err == nil {
+		t.Error("unknown preset accepted")
+	}
+}

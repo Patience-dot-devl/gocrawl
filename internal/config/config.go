@@ -21,8 +21,12 @@ import (
 
 // Config is the full gocrawl configuration.
 type Config struct {
-	Seed      string          `mapstructure:"seed"`
-	Render    string          `mapstructure:"render"`
+	Seed   string `mapstructure:"seed"`
+	Render string `mapstructure:"render"`
+	// Preset names a report preset (seo, geo, site-health, sea, full; see internal/preset).
+	// It selects the analyzers and opt-in modes for that audit and shapes the audit report.
+	// The preset package applies it; config only carries the name.
+	Preset    string          `mapstructure:"preset"`
 	Crawl     CrawlConfig     `mapstructure:"crawl"`
 	Output    OutputConfig    `mapstructure:"output"`
 	Analyzers AnalyzersConfig `mapstructure:"analyzers"`
@@ -196,6 +200,7 @@ func setDefaults(v *viper.Viper) {
 	d := Default()
 	v.SetDefault("seed", d.Seed)
 	v.SetDefault("render", d.Render)
+	v.SetDefault("preset", d.Preset)
 	v.SetDefault("output.format", d.Output.Format)
 	v.SetDefault("output.path", d.Output.Path)
 	v.SetDefault("output.sitemap_path", d.Output.SitemapPath)
@@ -248,9 +253,9 @@ func (c Config) Validate() error {
 		return fmt.Errorf("invalid render mode %q (want raw or headless)", c.Render)
 	}
 	switch c.Output.Format {
-	case "", "json", "csv", "html":
+	case "", "json", "csv", "html", "audit", "pdf":
 	default:
-		return fmt.Errorf("invalid output format %q (want json, csv, or html)", c.Output.Format)
+		return fmt.Errorf("invalid output format %q (want json, csv, html, audit, or pdf)", c.Output.Format)
 	}
 	switch c.Output.FailOn {
 	case "", "error", "warning", "info":
@@ -520,4 +525,14 @@ func compile(patterns []string) ([]*regexp.Regexp, error) {
 		out = append(out, re)
 	}
 	return out, nil
+}
+
+// ReportsDir is where the MCP "audit" tool writes report files: ~/.gocrawl/reports, alongside
+// the crawl store and header profiles.
+func ReportsDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return filepath.Join(".gocrawl", "reports")
+	}
+	return filepath.Join(home, ".gocrawl", "reports")
 }

@@ -1,0 +1,12 @@
+{
+  "name": "gocrawl",
+  "description": "gocrawl for Claude Code: styled SEO, AI-search (GEO), site-health and SEA audit reports from one prompt.",
+  "owner": { "name": "Patience-dot-devl" },
+  "plugins": [
+    {
+      "name": "gocrawl",
+      "source": "./plugins/gocrawl",
+      "description": "Run a gocrawl audit preset on a website and hand back a styled report as an artifact or PDF. Registers the gocrawl MCP server."
+    }
+  ]
+}

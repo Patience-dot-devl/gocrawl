@@ -23,6 +23,11 @@ seed: "https://example.com"
 # Core Web Vitals; needs a Chromium-class browser on PATH).
 render: "raw"
 
+# Report preset: "seo", "geo" (AI search readiness), "site-health", "sea" or "full". A preset
+# picks the analyzers and opt-in checks for that audit (unless analyzers.enabled is set) and
+# shapes the "audit" and "pdf" reports. Empty runs every analyzer. List them: gocrawl presets
+preset: ""
+
 crawl:
   max_depth: 2          # link hops from the seed; 0 = unlimited (bounded by max_pages instead).
                         # 2 is a conservative starter, not the built-in default (which is 0).
@@ -96,7 +101,7 @@ crawl:
     - "\\.(?:png|jpe?g|gif|svg|webp|ico|css|js|pdf|zip)(?:\\?|$)"
 
 output:
-  format: "json"        # "json", "csv", or "html"
+  format: "json"        # "json", "csv", "html", "audit" (styled report) or "pdf" (needs Chromium)
   path: ""              # file to write to; empty = stdout
   sitemap_path: ""      # also write a standard sitemap.xml of the crawled pages here
   # An info finding that repeats identically across most of a host's pages is reported once

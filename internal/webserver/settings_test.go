@@ -213,6 +213,7 @@ func TestStripSecretsClassifiesEveryTextField(t *testing.T) {
 		"MaxDuration": true, "Render": true, "Analyzers": true, "Include": true, "Exclude": true,
 		"Timeout": true, "UserAgent": true, "UserAgents": true, "UserAgentRotation": true,
 		"ProxyRotation": true, "HeaderProfile": true, // a profile name, not its values
+		"Preset": true, // a preset name
 	}
 	typ := reflect.TypeOf(crawlrequest.Params{})
 	for i := 0; i < typ.NumField(); i++ {

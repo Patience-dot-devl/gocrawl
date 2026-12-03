@@ -223,8 +223,10 @@ func exportContentType(format string) (contentType, ext string) {
 	switch format {
 	case "csv":
 		return "text/csv", "csv"
-	case "html":
+	case "html", "audit":
 		return "text/html", "html"
+	case "pdf":
+		return "application/pdf", "pdf"
 	default:
 		return "application/json", "json"
 	}

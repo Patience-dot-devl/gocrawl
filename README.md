@@ -107,6 +107,10 @@ gocrawl crawl https://example.com --check-external
 # Fail a CI build when the crawl finds an error
 gocrawl crawl https://staging.example.com --fail-on error
 
+# A finished, styled report from a preset: seo, geo, site-health, sea, or full
+gocrawl crawl https://example.com --preset seo --format audit --out seo-audit.html
+gocrawl crawl https://example.com --preset geo --format pdf --out ai-search.pdf   # PDF needs Chrome
+
 # List every available analyzer
 gocrawl analyzers list
 
@@ -132,6 +136,7 @@ gocrawl mcp
 | `gocrawl crawl <url>` | Crawl and write a report |
 | `gocrawl render <report>` | Re-render a saved JSON report as another format, no recrawl |
 | `gocrawl analyzers list` | List every available analyzer |
+| `gocrawl presets` | List the report presets (`seo`, `geo`, `site-health`, `sea`, `full`) |
 | `gocrawl init` | Write a fully-commented example YAML config |
 | `gocrawl history [host]` | List crawls saved with `--save` |
 | `gocrawl compare <base> <current>` | Diff two crawls: new / resolved / persisting issues |
@@ -149,6 +154,7 @@ Full reference docs live in [`docs/`](docs/README.md):
 - [Configuration](docs/configuration.md) — every option, flag, env var, and default.
 - [Analyzers](docs/analyzers.md) — what each analyzer checks, with every issue code.
 - [Output / report](docs/output.md) — the JSON, CSV, and HTML report formats.
+- [Report presets](docs/presets.md) — ready-made SEO, GEO, site-health and SEA audits, and the styled audit / PDF report.
 - [MCP server](docs/mcp.md) — running as an MCP server and the tool schemas.
 - [Web UI](docs/web.md) — running `gocrawl serve`, the browser UI, and the REST API.
 - [Redirect-rule verification](docs/redirect-check.md) — checking a redirect-rule CSV export against a live site.
@@ -164,12 +170,14 @@ stdio, so agentic tools can drive crawls directly:
 gocrawl mcp
 ```
 
-It exposes two tools:
+It exposes four tools:
 
 - **`crawl`** — run a crawl + analysis and return a structured JSON report. Arguments:
-  `url` (required), `depth`, `max_pages`, `concurrency`, `render`, `analyzers`,
+  `url` (required), `preset`, `depth`, `max_pages`, `concurrency`, `render`, `analyzers`,
   `specialized`, `security_audit`, `respect_robots`, `subdomains`, `include`, `exclude`.
-- **`list_analyzers`** — list the available analyzers.
+- **`audit`** — run a [report preset](docs/presets.md) and write the styled audit HTML, PDF and
+  JSON to files; returns their paths and a compact score summary.
+- **`list_presets`** / **`list_analyzers`** — list the presets and the analyzers.
 
 Register it with an MCP client. For example, Claude Code:
 
@@ -190,6 +198,19 @@ Or in a Conductor / Claude Code `mcp` config block:
 The agent can then call `crawl` with `{"url": "https://example.com", "depth": 2}` and reason
 over the returned issues. See the full [MCP server guide](docs/mcp.md) for tool schemas and
 examples.
+
+### One-prompt reports in Claude Code
+
+Install the gocrawl plugin, which bundles the MCP server and a `site-report` skill:
+
+```text
+/plugin install gocrawl --marketplace Patience-dot-devl/gocrawl
+```
+
+Then ask for, say, *"an SEO report for example.com as a PDF"* or *"a GEO / AI-search readiness
+artifact for example.com"*. The skill picks the preset, installs gocrawl if it's missing, runs
+the crawl through gocrawl only (it never writes a crawler of its own), and hands back the styled
+report. See [Report presets](docs/presets.md#one-prompt-reports-from-claude-code).
 
 ## Use as a web app
 
