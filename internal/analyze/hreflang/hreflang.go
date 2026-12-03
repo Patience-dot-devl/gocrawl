@@ -38,16 +38,36 @@ func isValidHreflang(code string) bool {
 	return err == nil
 }
 
-func (a Analyzer) Analyze(_ context.Context, result *crawler.Result) []analyze.Issue {
-	// First pass: collect hreflang clusters keyed by page FinalURL.
+// Analyzer streams: each page's hreflang annotations are read during the crawl, and Finish
+// checks codes, self references and return links across the crawl.
+var _ analyze.PageAnalyzer = Analyzer{}
+
+// Analyze runs the analyzer without streaming; runner.Run streams it through AnalyzePage.
+func (a Analyzer) Analyze(ctx context.Context, result *crawler.Result) []analyze.Issue {
+	return analyze.RunPages(ctx, a, result)
+}
+
+// AnalyzePage records the hreflang cluster of an HTML page served with 200, as a []entry that
+// is empty when the page has none, so Finish still counts the page.
+func (Analyzer) AnalyzePage(_ context.Context, p *crawler.Page) ([]analyze.Issue, any) {
+	if !p.IsHTML() || p.StatusCode != 200 || p.Doc == nil {
+		return nil, nil
+	}
+	return nil, collect(p)
+}
+
+// Finish validates each page's cluster against the crawl.
+func (Analyzer) Finish(_ context.Context, result *crawler.Result, facts analyze.Facts) []analyze.Issue {
+	// First pass: the hreflang clusters, keyed by page FinalURL.
 	clusters := map[string][]entry{}
 	var pages []*crawler.Page
 	for _, p := range result.Pages {
-		if !p.IsHTML() || p.StatusCode != 200 {
+		cluster, ok := facts[p].([]entry)
+		if !ok {
 			continue
 		}
 		pages = append(pages, p)
-		clusters[p.FinalURL] = collect(p)
+		clusters[p.FinalURL] = cluster
 	}
 
 	// Second pass: validate each page's cluster.

@@ -27,38 +27,59 @@ func (Analyzer) Description() string {
 
 const maxListed = 10
 
-func (a Analyzer) Analyze(_ context.Context, result *crawler.Result) []analyze.Issue {
+// Analyzer streams: each page's content hash, title and meta description are taken during the
+// crawl, and Finish groups them.
+var _ analyze.PageAnalyzer = Analyzer{}
+
+// pageFacts is what Finish needs from one page; an empty field means the page has none.
+type pageFacts struct {
+	hash, title, desc string
+}
+
+// Analyze runs the analyzer without streaming; runner.Run streams it through AnalyzePage.
+func (a Analyzer) Analyze(ctx context.Context, result *crawler.Result) []analyze.Issue {
+	return analyze.RunPages(ctx, a, result)
+}
+
+// AnalyzePage records the body content hash, title and meta description of an HTML page
+// served with 200.
+func (Analyzer) AnalyzePage(_ context.Context, p *crawler.Page) ([]analyze.Issue, any) {
+	if !p.IsHTML() || p.StatusCode != 200 || p.Doc == nil {
+		return nil, nil
+	}
+	doc := p.Doc
+	var f pageFacts
+	if body := strings.ToLower(strings.Join(strings.Fields(doc.Find("body").Text()), " ")); body != "" {
+		sum := md5.Sum([]byte(body))
+		f.hash = hex.EncodeToString(sum[:])
+	}
+	f.title = strings.TrimSpace(doc.Find("head title").Text())
+	if desc, ok := doc.Find(`head meta[name="description"]`).Attr("content"); ok {
+		f.desc = strings.TrimSpace(desc)
+	}
+	return nil, f
+}
+
+// Finish groups pages by identical content, title and meta description.
+func (Analyzer) Finish(_ context.Context, result *crawler.Result, facts analyze.Facts) []analyze.Issue {
 	contentGroups := map[string][]string{}
 	titleGroups := map[string][]string{}
 	descGroups := map[string][]string{}
 
 	for _, p := range result.Pages {
-		if !p.IsHTML() || p.StatusCode != 200 {
+		f, ok := facts[p].(pageFacts)
+		if !ok {
 			continue
 		}
-		doc := p.Doc
 		url := p.FinalURL
-
-		// Body content hash.
-		body := strings.ToLower(strings.Join(strings.Fields(doc.Find("body").Text()), " "))
-		if body != "" {
-			sum := md5.Sum([]byte(body))
-			hash := hex.EncodeToString(sum[:])
-			contentGroups[hash] = append(contentGroups[hash], url)
+		if f.hash != "" {
+			contentGroups[f.hash] = append(contentGroups[f.hash], url)
 		}
-
-		// Title.
-		title := strings.TrimSpace(doc.Find("head title").Text())
-		if title != "" {
-			titleGroups[title] = append(titleGroups[title], url)
+		if f.title != "" {
+			titleGroups[f.title] = append(titleGroups[f.title], url)
 		}
-
-		// Meta description.
-		if desc, ok := doc.Find(`head meta[name="description"]`).Attr("content"); ok {
-			desc = strings.TrimSpace(desc)
-			if desc != "" {
-				descGroups[desc] = append(descGroups[desc], url)
-			}
+		if f.desc != "" {
+			descGroups[f.desc] = append(descGroups[f.desc], url)
 		}
 	}
 
