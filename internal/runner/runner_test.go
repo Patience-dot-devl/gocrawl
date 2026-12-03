@@ -637,8 +637,8 @@ func TestRunStreamingMatchesBatchAnalysis(t *testing.T) {
 	}
 	batch := analyze.Run(context.Background(), analyzers, result)
 
-	// The two crawls measure response times separately, so perf's duration_ms can differ by a
-	// millisecond between them; TestStreamingMatchesBatchOnOneCrawl compares those exactly.
+	// The two crawls measure response times separately, so perf's response-time findings can
+	// differ between them; TestStreamingMatchesBatchOnOneCrawl compares those exactly.
 	got, _ := json.Marshal(withoutTimings(rep.Issues))
 	want, _ := json.Marshal(withoutTimings(batch))
 	if string(got) != string(want) {
@@ -655,20 +655,17 @@ func TestRunStreamingMatchesBatchAnalysis(t *testing.T) {
 	}
 }
 
-// withoutTimings blanks the response times findings carry, which differ between two crawls of
-// the same site.
+// withoutTimings drops the findings that depend on measured response times, which differ
+// between two crawls of the same site: perf-response-time carries the time, and is only
+// emitted when it is above zero, which a coarse clock (Windows) often does not measure for a
+// local test server.
 func withoutTimings(issues []analyze.Issue) []analyze.Issue {
-	out := make([]analyze.Issue, len(issues))
-	for i, is := range issues {
-		if _, ok := is.Data["duration_ms"]; ok {
-			data := make(map[string]any, len(is.Data))
-			for k, v := range is.Data {
-				data[k] = v
-			}
-			data["duration_ms"] = "measured"
-			is.Data = data
+	out := make([]analyze.Issue, 0, len(issues))
+	for _, is := range issues {
+		if is.Code == "perf-response-time" {
+			continue
 		}
-		out[i] = is
+		out = append(out, is)
 	}
 	return out
 }
