@@ -67,56 +67,72 @@ var titleHints = []string{
 // CAPTCHA widget on such a page is the page, not an embedded form on real content.
 const thinTextLimit = 1200
 
-func (a Analyzer) Analyze(_ context.Context, result *crawler.Result) []analyze.Issue {
-	return analyze.EachPage(result, func(p *crawler.Page) []analyze.Issue {
-		hay := haystack(p)
-		if hay == "" {
-			return nil
-		}
-		title, textLen := pageText(p)
+// Analyzer streams: runner.Run analyzes each page as it is fetched.
+var _ analyze.PageAnalyzer = Analyzer{}
 
-		var providers, signals []string
-		widgetOnly := true
-		for _, sig := range signatures {
-			for _, m := range sig.markers {
-				if strings.Contains(hay, m) {
-					signals = append(signals, m)
-					providers = appendUnique(providers, sig.provider)
-					if sig.interstitial {
-						widgetOnly = false
-					}
-					break
+// Analyze runs the analyzer without streaming; runner.Run streams it through AnalyzePage.
+func (a Analyzer) Analyze(ctx context.Context, result *crawler.Result) []analyze.Issue {
+	return analyze.RunPages(ctx, a, result)
+}
+
+// AnalyzePage implements analyze.PageAnalyzer: every check here looks at one page on its own.
+func (a Analyzer) AnalyzePage(_ context.Context, p *crawler.Page) ([]analyze.Issue, any) {
+	return a.analyzePage(p), nil
+}
+
+// Finish implements analyze.PageAnalyzer. There are no cross-page checks.
+func (Analyzer) Finish(context.Context, *crawler.Result, analyze.Facts) []analyze.Issue {
+	return nil
+}
+
+func (a Analyzer) analyzePage(p *crawler.Page) []analyze.Issue {
+	hay := haystack(p)
+	if hay == "" {
+		return nil
+	}
+	title, textLen := pageText(p)
+
+	var providers, signals []string
+	widgetOnly := true
+	for _, sig := range signatures {
+		for _, m := range sig.markers {
+			if strings.Contains(hay, m) {
+				signals = append(signals, m)
+				providers = appendUnique(providers, sig.provider)
+				if sig.interstitial {
+					widgetOnly = false
 				}
+				break
 			}
 		}
+	}
 
-		blocking := isBlockingStatus(p.StatusCode)
-		titleChallenge := containsAny(title, titleHints)
+	blocking := isBlockingStatus(p.StatusCode)
+	titleChallenge := containsAny(title, titleHints)
 
-		switch {
-		case len(providers) == 0:
-			// No known vendor. A challenge-style title on a blocking response is still a clear
-			// "we were blocked" — flag it as an unrecognised challenge so it isn't silent.
-			if blocking && titleChallenge {
-				return []analyze.Issue{challenge(p, "Unknown", []string{"title: " + strings.TrimSpace(title)})}
-			}
-			return nil
-		case !widgetOnly:
-			// An interstitial vendor marker matched: confident block.
-			return []analyze.Issue{challenge(p, primary(providers), signals)}
-		case blocking || titleChallenge || textLen < thinTextLimit:
-			// Only CAPTCHA-widget markers matched, but the page looks like a wall, not a form.
-			return []analyze.Issue{challenge(p, primary(providers), signals)}
-		default:
-			// A CAPTCHA widget embedded in an otherwise-real page (e.g. a contact form). Not a
-			// block; report at info so it's visible without alarming.
-			return []analyze.Issue{{
-				Analyzer: "botwall", URL: p.FinalURL, Severity: analyze.Info,
-				Code: "botwall-captcha-widget", Message: "Page embeds a CAPTCHA widget (" + primary(providers) + ")",
-				Data: map[string]any{"provider": primary(providers), "providers": providers, "signals": signals},
-			}}
+	switch {
+	case len(providers) == 0:
+		// No known vendor. A challenge-style title on a blocking response is still a clear
+		// "we were blocked" — flag it as an unrecognised challenge so it isn't silent.
+		if blocking && titleChallenge {
+			return []analyze.Issue{challenge(p, "Unknown", []string{"title: " + strings.TrimSpace(title)})}
 		}
-	})
+		return nil
+	case !widgetOnly:
+		// An interstitial vendor marker matched: confident block.
+		return []analyze.Issue{challenge(p, primary(providers), signals)}
+	case blocking || titleChallenge || textLen < thinTextLimit:
+		// Only CAPTCHA-widget markers matched, but the page looks like a wall, not a form.
+		return []analyze.Issue{challenge(p, primary(providers), signals)}
+	default:
+		// A CAPTCHA widget embedded in an otherwise-real page (e.g. a contact form). Not a
+		// block; report at info so it's visible without alarming.
+		return []analyze.Issue{{
+			Analyzer: "botwall", URL: p.FinalURL, Severity: analyze.Info,
+			Code: "botwall-captcha-widget", Message: "Page embeds a CAPTCHA widget (" + primary(providers) + ")",
+			Data: map[string]any{"provider": primary(providers), "providers": providers, "signals": signals},
+		}}
+	}
 }
 
 // challenge builds the warning Issue for a detected bot-protection wall.

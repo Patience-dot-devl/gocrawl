@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -553,4 +554,91 @@ func TestRunCheckExternalOffByDefault(t *testing.T) {
 // 127.0.0.1 would count as one site; under another host name one becomes external.
 func otherHost(u string) string {
 	return strings.Replace(u, "127.0.0.1", "localhost", 1)
+}
+
+// streamingAnalyzers are the analyzers that implement analyze.PageAnalyzer.
+var streamingAnalyzers = []string{"seo", "redirects", "images", "urls", "tracking", "utm", "aeo", "botwall"}
+
+// equivalenceSite serves pages that trip each streaming analyzer: missing titles, images
+// without alt text, a redirect, UTM-tagged links, a GTM snippet, a long URL, and a bot
+// challenge page.
+func equivalenceSite(t *testing.T) *httptest.Server {
+	t.Helper()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		switch r.URL.Path {
+		case "/robots.txt", "/sitemap.xml", "/sitemap_index.xml":
+			http.NotFound(w, r)
+		case "/":
+			fmt.Fprint(w, `<html><head><title>Home of the equivalence test site</title>
+<script>(function(w,d,s,l,i){})(window,document,'script','dataLayer','GTM-ABC123');</script></head>
+<body><h1>Home</h1><img src="/logo.png">
+<a href="/a">a</a> <a href="/old">old</a> <a href="/challenge">c</a>
+<a href="/a?utm_source=news&utm_medium=email">tagged</a>
+<a href="/a-very-long-url-path-segment-that-goes-on/and-on/and_has_Underscores_And_CAPS?x=1&y=2&z=3">long</a>
+</body></html>`)
+		case "/a":
+			fmt.Fprint(w, `<html><head></head><body><p>No title here.</p><img src="/x.jpg" alt=""></body></html>`)
+		case "/old":
+			http.Redirect(w, r, "/b", http.StatusMovedPermanently)
+		case "/b":
+			fmt.Fprint(w, `<html><head><title>`+strings.Repeat("A very long page title ", 6)+`</title></head><body><h1>B</h1><h1>Second H1</h1>
+<h2>How does the crawler work?</h2><p>It fetches pages.</p><h2>What does it check?</h2><p>SEO.</p><h2>Why use it?</h2><p>Audits.</p></body></html>`)
+		case "/challenge":
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, `<html><head><title>Just a moment...</title></head><body>Checking your browser before accessing. cf-chl-bypass</body></html>`)
+		default:
+			fmt.Fprint(w, `<html><head><title>Leaf page of the test site</title></head><body><h1>Leaf</h1></body></html>`)
+		}
+	}))
+	t.Cleanup(ts.Close)
+	return ts
+}
+
+// TestRunStreamingMatchesBatchAnalysis crawls the same site twice with the streaming analyzers
+// selected: once through Run, which analyzes each page during the crawl and drops its body and
+// DOM, and once as a plain crawl analyzed afterwards with analyze.Run over pages that still
+// have them. The issues must be identical, so no streaming analyzer depends on a DOM after its
+// per-page pass.
+func TestRunStreamingMatchesBatchAnalysis(t *testing.T) {
+	site := equivalenceSite(t)
+	cfg := config.Default()
+	cfg.Crawl.Concurrency = 1 // a fixed crawl order, so both runs list pages identically
+	cfg.Analyzers.Enabled = streamingAnalyzers
+	cfg.Output.PerPageInfo = true
+
+	rep, err := Run(context.Background(), cfg, site.URL)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	opts, err := cfg.ToOptions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := crawler.New(opts, crawler.NewHTTPFetcher(opts)).Crawl(context.Background(), site.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := BuildRegistry(crawler.NewHTTPFetcher(opts), RegistryOptions{IgnoreExternalTagging: cfg.Analyzers.IgnoreExternalTagging})
+	analyzers, _ := planAnalyzers(reg, cfg.Analyzers, cfg.Crawl.StripQuery)
+	if !analyze.NewPipeline(analyzers).Streams() {
+		t.Fatalf("not every analyzer in %v streams", streamingAnalyzers)
+	}
+	batch := analyze.Run(context.Background(), analyzers, result)
+
+	got, _ := json.Marshal(rep.Issues)
+	want, _ := json.Marshal(batch)
+	if string(got) != string(want) {
+		t.Errorf("streaming issues differ from batch analysis\n got  %s\n want %s", got, want)
+	}
+	reported := map[string]bool{}
+	for _, is := range batch {
+		reported[is.Analyzer] = true
+	}
+	for _, name := range streamingAnalyzers {
+		if !reported[name] {
+			t.Errorf("the fixture trips no %s finding, so this test proves nothing for it", name)
+		}
+	}
 }

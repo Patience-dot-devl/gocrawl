@@ -129,8 +129,10 @@ func Generate(result *crawler.Result, issues []analyze.Issue, generated time.Tim
 		}
 		seen[loc] = true
 
-		title := ""
-		if p.Doc != nil {
+		// The engine records the title when it records the page, since the DOM may already be
+		// dropped; a page built without the engine (tests) only has its Doc.
+		title := p.Title
+		if title == "" && p.Doc != nil {
 			title = strings.TrimSpace(p.Doc.Find("title").First().Text())
 		}
 		m.Entries = append(m.Entries, Entry{Loc: loc, LastMod: lastMod(p)})
