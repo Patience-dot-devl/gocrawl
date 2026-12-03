@@ -5,8 +5,8 @@ scope: "Running gocrawl as an MCP server, registering it with clients, and the `
 topic: "reference"
 status: "current"
 superseded_by: []
-updated: 2026-11-09
-depends_on: ["analyzers.md", "configuration.md", "output.md", "roadmap.md"]
+updated: 2026-12-03
+depends_on: ["analyzers.md", "configuration.md", "output.md", "install.md"]
 sources: ["../internal/mcpserver/server.go", "../cmd/gocrawl/mcp.go", "../internal/config/config.go"]
 ---
 # MCP server guide
@@ -155,5 +155,12 @@ See the [Analyzer reference](analyzers.md) for the full list and every issue cod
 - The MCP `crawl` tool builds its configuration from [`config.Default()`](../internal/config/config.go)
   and applies only the fields you pass — it does **not** read a YAML config file or
   `GOCRAWL_*` environment variables. Pass options as tool arguments.
-- `render: "headless"` is accepted but currently falls back to raw fetching (see the
-  [roadmap](roadmap.md)).
+- `render: "headless"` renders each page in a headless browser and captures lab Core Web
+  Vitals, as `--render headless` does on the CLI. The browser runs on the MCP server's
+  machine, so that machine needs a Chromium-class browser (Chrome, Chromium, or Edge) installed
+  (see [Headless rendering](install.md#headless-rendering-optional)); without one the crawl
+  fails with a tool error instead of falling back to raw fetching.
+- Headless mode refuses credentials: a crawl that combines `render: "headless"` with
+  `basic_auth` (or `user:pass@` in the URL), `cookie`, `headers`, `header_profile`, or
+  `bearer_token` fails with a tool error. Chromium can't scope them to the target host, so
+  they would go to every third-party resource the page loads. Use raw mode for gated sites.
