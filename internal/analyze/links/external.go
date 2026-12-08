@@ -66,8 +66,8 @@ type checkResult struct {
 // checks each distinct URL once, and reports the broken ones: one issue per broken URL, on the
 // first page (sorted) that uses it, with how many pages do and examples. A summary counts what
 // was checked, skipped and left out.
-func (a Analyzer) checkExternal(ctx context.Context, result *crawler.Result) []analyze.Issue {
-	targets := collectTargets(result)
+func (a Analyzer) checkExternal(ctx context.Context, result *crawler.Result, facts analyze.Facts) []analyze.Issue {
+	targets := collectTargets(result, facts)
 	if len(targets) == 0 {
 		return nil
 	}
@@ -211,10 +211,36 @@ func classify(status int) checkResult {
 	}
 }
 
+// resource is one image, script or stylesheet a page loads, as written in its markup.
+type resource struct {
+	kind string
+	ref  string
+}
+
+// pageResources lists the resources p's DOM loads, in document order. It runs in AnalyzePage,
+// while the DOM is still in memory.
+func pageResources(p *crawler.Page) []resource {
+	var out []resource
+	p.Doc.Find("img[src], script[src], link[href]").Each(func(_ int, s *goquery.Selection) {
+		kind, attr := resourceKind(s)
+		if kind == "" {
+			return
+		}
+		ref, _ := s.Attr(attr)
+		ref = strings.TrimSpace(ref)
+		if ref == "" || strings.HasPrefix(ref, "data:") {
+			return
+		}
+		out = append(out, resource{kind: kind, ref: ref})
+	})
+	return out
+}
+
 // collectTargets gathers the URLs to check: outbound <a href> links, and images, scripts and
-// stylesheets the pages load, on any host. A URL the crawl itself fetched is skipped, since its
-// status is already known (an internal one is reported by link-broken).
-func collectTargets(result *crawler.Result) map[string]*checkTarget {
+// stylesheets the pages load (from facts, which AnalyzePage recorded), on any host. A URL the
+// crawl itself fetched is skipped, since its status is already known (an internal one is
+// reported by link-broken).
+func collectTargets(result *crawler.Result, facts analyze.Facts) map[string]*checkTarget {
 	targets := map[string]*checkTarget{}
 	add := func(raw, kind, source string) {
 		u, err := url.Parse(raw)
@@ -250,20 +276,12 @@ func collectTargets(result *crawler.Result) map[string]*checkTarget {
 			}
 			add(target, "link", p.FinalURL)
 		}
-		p.Doc.Find("img[src], script[src], link[href]").Each(func(_ int, s *goquery.Selection) {
-			kind, attr := resourceKind(s)
-			if kind == "" {
-				return
+		res, _ := facts[p].([]resource)
+		for _, r := range res {
+			if _, resolved, _ := result.ResolveHref(p, r.ref); resolved != "" {
+				add(resolved, r.kind, p.FinalURL)
 			}
-			ref, _ := s.Attr(attr)
-			ref = strings.TrimSpace(ref)
-			if ref == "" || strings.HasPrefix(ref, "data:") {
-				return
-			}
-			if _, resolved, _ := result.ResolveHref(p, ref); resolved != "" {
-				add(resolved, kind, p.FinalURL)
-			}
-		})
+		}
 	}
 	return targets
 }

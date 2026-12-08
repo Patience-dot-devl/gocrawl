@@ -43,11 +43,62 @@ func (Analyzer) Description() string {
 	return "Landing-page relevance: campaign-keyword alignment with title/headings, plus indexability/HTTPS/title/H1 quality signals"
 }
 
-func (a Analyzer) Analyze(_ context.Context, result *crawler.Result) []analyze.Issue {
+var _ analyze.PageAnalyzer = Analyzer{}
+
+func (a Analyzer) Analyze(ctx context.Context, result *crawler.Result) []analyze.Issue {
+	return analyze.RunPages(ctx, a, result)
+}
+
+// pageFacts is what the landing checks read from a page's markup. Whether a page is a
+// landing page at all is only known after the crawl (a UTM-tagged link to it can be on any
+// page), so AnalyzePage keeps these for every HTML page and Finish decides.
+type pageFacts struct {
+	robots     string
+	hasRobots  bool
+	title      string
+	hasH1      bool
+	hasDesc    bool            // a non-blank meta description
+	strongToks map[string]bool // tokens of the title, H1s and H2s
+}
+
+// AnalyzePage records the page's landing-page signals; the issues come from Finish.
+func (a Analyzer) AnalyzePage(_ context.Context, p *crawler.Page) ([]analyze.Issue, any) {
+	if !p.IsHTML() || p.StatusCode != 200 || p.Doc == nil {
+		return nil, nil
+	}
+	return nil, extractFacts(p.Doc)
+}
+
+// Finish builds the campaign map from every page's URL and links, then scores the landing
+// pages in crawl order.
+func (a Analyzer) Finish(_ context.Context, result *crawler.Result, facts analyze.Facts) []analyze.Issue {
 	campaign := buildCampaignMap(result)
-	return analyze.EachPage(result, func(p *crawler.Page) []analyze.Issue {
-		return analyzePage(p, campaign)
+	var issues []analyze.Issue
+	for _, p := range result.Pages {
+		if f, ok := facts[p].(pageFacts); ok {
+			issues = append(issues, analyzePage(p, f, campaign)...)
+		}
+	}
+	return issues
+}
+
+func extractFacts(doc *goquery.Document) pageFacts {
+	var f pageFacts
+	f.robots, f.hasRobots = metaContent(doc, "robots")
+	f.title = strings.TrimSpace(doc.Find("head title").First().Text())
+	f.hasH1 = doc.Find("h1").Length() > 0
+	desc, ok := metaContent(doc, "description")
+	f.hasDesc = ok && strings.TrimSpace(desc) != ""
+	f.strongToks = map[string]bool{}
+	for _, tok := range tokenize(f.title) {
+		f.strongToks[tok] = true
+	}
+	doc.Find("h1, h2").Each(func(_ int, s *goquery.Selection) {
+		for _, tok := range tokenize(s.Text()) {
+			f.strongToks[tok] = true
+		}
 	})
+	return f
 }
 
 // buildCampaignMap collects campaign keyword tokens keyed by normalized URL, from every
@@ -82,16 +133,12 @@ func buildCampaignMap(result *crawler.Result) map[string][]string {
 	return m
 }
 
-func analyzePage(p *crawler.Page, campaign map[string][]string) []analyze.Issue {
-	if !p.IsHTML() || p.StatusCode != 200 {
-		return nil
-	}
+func analyzePage(p *crawler.Page, f pageFacts, campaign map[string][]string) []analyze.Issue {
 	terms := campaign[normalizeKey(p.FinalURL)]
 	if len(terms) == 0 {
 		return nil // not a landing page
 	}
 
-	doc := p.Doc
 	var issues []analyze.Issue
 	add := func(sev analyze.Severity, code, msg string, data map[string]any) {
 		issues = append(issues, analyze.Issue{Analyzer: "landing", URL: p.FinalURL, Severity: sev, Code: code, Message: msg, Data: data})
@@ -101,30 +148,21 @@ func analyzePage(p *crawler.Page, campaign map[string][]string) []analyze.Issue 
 	if !strings.HasPrefix(strings.ToLower(p.FinalURL), "https://") {
 		add(analyze.Warning, "landing-not-https", "Paid landing page is not served over HTTPS", nil)
 	}
-	if robots, ok := metaContent(doc, "robots"); ok && strings.Contains(strings.ToLower(robots), "noindex") {
-		add(analyze.Error, "landing-noindex", "Paid landing page is marked noindex", map[string]any{"robots": robots})
+	if f.hasRobots && strings.Contains(strings.ToLower(f.robots), "noindex") {
+		add(analyze.Error, "landing-noindex", "Paid landing page is marked noindex", map[string]any{"robots": f.robots})
 	}
-	title := strings.TrimSpace(doc.Find("head title").First().Text())
-	if title == "" {
+	if f.title == "" {
 		add(analyze.Warning, "landing-missing-title", "Landing page has no <title>", nil)
 	}
-	if doc.Find("h1").Length() == 0 {
+	if !f.hasH1 {
 		add(analyze.Warning, "landing-missing-h1", "Landing page has no <h1>", nil)
 	}
-	if desc, ok := metaContent(doc, "description"); !ok || strings.TrimSpace(desc) == "" {
+	if !f.hasDesc {
 		add(analyze.Info, "landing-missing-description", "Landing page has no meta description", nil)
 	}
 
 	// Keyword alignment: campaign terms vs the page's strong signals (title + H1/H2).
-	strong := map[string]bool{}
-	for _, tok := range tokenize(title) {
-		strong[tok] = true
-	}
-	doc.Find("h1, h2").Each(func(_ int, s *goquery.Selection) {
-		for _, tok := range tokenize(s.Text()) {
-			strong[tok] = true
-		}
-	})
+	strong := f.strongToks
 	var matched, missing []string
 	for _, tok := range terms {
 		if strong[tok] {

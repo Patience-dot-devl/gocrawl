@@ -34,21 +34,30 @@ func (Analyzer) Description() string {
 	return "GTM/dataLayer audit: snippet wiring, Consent Mode, event inventory, GA4 e-commerce validation, duplicate conversions, and PII (runtime checks need --render headless)"
 }
 
-func (a Analyzer) Analyze(_ context.Context, result *crawler.Result) []analyze.Issue {
-	var issues []analyze.Issue
-	anyRendered := false
-	for _, p := range result.Pages {
-		if !p.IsHTML() || p.StatusCode != 200 {
-			continue
-		}
-		sig := scanDOM(p.Doc)
-		issues = append(issues, staticChecks(p.FinalURL, sig)...)
-		if p.Render != nil && p.Render.Implemented {
-			anyRendered = true
-			issues = append(issues, runtimeChecks(p.FinalURL, sig, p.Render)...)
-		}
+var _ analyze.PageAnalyzer = Analyzer{}
+
+func (a Analyzer) Analyze(ctx context.Context, result *crawler.Result) []analyze.Issue {
+	return analyze.RunPages(ctx, a, result)
+}
+
+// AnalyzePage runs the static and runtime checks on one page. Its facts are true when the page
+// was rendered, so Finish knows whether any runtime checks ran.
+func (a Analyzer) AnalyzePage(_ context.Context, p *crawler.Page) ([]analyze.Issue, any) {
+	if !p.IsHTML() || p.StatusCode != 200 || p.Doc == nil {
+		return nil, nil
 	}
-	if !anyRendered {
+	sig := scanDOM(p.Doc)
+	issues := staticChecks(p.FinalURL, sig)
+	if p.Render != nil && p.Render.Implemented {
+		return append(issues, runtimeChecks(p.FinalURL, sig, p.Render)...), true
+	}
+	return issues, nil
+}
+
+// Finish says so when no page was rendered, since the runtime checks then never ran.
+func (a Analyzer) Finish(_ context.Context, result *crawler.Result, facts analyze.Facts) []analyze.Issue {
+	var issues []analyze.Issue
+	if len(facts) == 0 {
 		issues = append(issues, analyze.Issue{
 			Analyzer: "datalayer", URL: result.Seed, Severity: analyze.Info,
 			Code:    "datalayer-not-collected",
