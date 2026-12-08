@@ -5,8 +5,8 @@ scope: "What's shipped (incl. the SEA and AI-search analyzers), what's in progre
 topic: "reference"
 status: "current"
 superseded_by: []
-updated: 2026-11-23
-depends_on: ["analyzers.md", "architecture.md", "output.md", "mcp.md", "configuration.md", "web.md", "redirect-check.md"]
+updated: 2026-12-03
+depends_on: ["analyzers.md", "architecture.md", "output.md", "mcp.md", "configuration.md", "web.md", "redirect-check.md", "superpowers/specs/2026-11-26-disk-backed-crawl-data-design.md"]
 sources: ["../internal/crawler", "../internal/store", "../internal/diff", "../internal/sitemapgen"]
 ---
 # Feature roadmap
@@ -200,7 +200,10 @@ and scale.
 - **Disk-backed crawl data and resumable crawls** — keep pages and the frontier on disk
   (for example SQLite) and stream them through the analyzers, lifting the memory ceiling and
   making it possible to checkpoint and continue large crawls. The per-URL table and the MCP
-  queries can share the same store.
+  queries can share the same store. Stage 1 is done: every analyzer works on each page as it is
+  fetched, and the crawl drops the page's HTML right after, so a 20,000-page default crawl
+  peaks at 630 MB instead of 1,948 MB. Next is the per-crawl SQLite database (see the
+  [design](superpowers/specs/2026-11-26-disk-backed-crawl-data-design.md)).
 - ✅ **List mode and a single-crawl CI gate** — `--list FILE` and `--from-sitemap` audit a set
   of URLs without following links, and `--fail-on SEVERITY` fails a `gocrawl crawl` on a chosen
   severity. See [List mode](configuration.md#list-mode).

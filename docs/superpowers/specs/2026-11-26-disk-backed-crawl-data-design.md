@@ -12,7 +12,7 @@ sources: []
 # Streaming analysis and a crawl database
 
 Date: 2026-11-26
-Status: approved 2026-12-03 with the recommended decisions; stage 1 in progress
+Status: approved 2026-12-03 with the recommended decisions; stage 1 done 2026-12-03 (every analyzer streams), stage 2 next
 
 ## Problem
 

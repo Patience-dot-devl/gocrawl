@@ -152,7 +152,7 @@ func exemptFromEligibility(path string) bool {
 // requiredIssues checks every eligible node against its type's field tiers. Required gaps are
 // returned as per-page issues and recorded as ineligible opportunities; recommended and
 // merchant gaps go into the rollup, which the caller renders once per crawl.
-func requiredIssues(p *crawler.Page, g schemaorg.Graph, roll *rollup, opp *opportunities) []analyze.Issue {
+func requiredIssues(p *crawler.Page, g schemaorg.Graph, roll *rollRecorder, opp *oppRecorder) []analyze.Issue {
 	var issues []analyze.Issue
 	canonical := analyze.CanonicalURL(p)
 	for _, n := range g.Nodes {

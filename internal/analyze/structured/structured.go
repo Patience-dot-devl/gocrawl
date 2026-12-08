@@ -23,20 +23,42 @@ func (Analyzer) Description() string {
 	return "JSON-LD structured data: schema.org type reporting, rich-result field eligibility, markup integrity, and missing-markup candidates"
 }
 
-func (a Analyzer) Analyze(_ context.Context, result *crawler.Result) []analyze.Issue {
-	roll := newRollup()
-	opp := newOpportunities()
-	issues := analyze.EachPage(result, func(p *crawler.Page) []analyze.Issue {
-		return a.analyzePage(p, roll, opp)
-	})
-	issues = append(issues, roll.issues(analyze.SiteBase(result))...)
-	return append(issues, opp.issues(result)...)
+var _ analyze.PageAnalyzer = Analyzer{}
+
+func (a Analyzer) Analyze(ctx context.Context, result *crawler.Result) []analyze.Issue {
+	return analyze.RunPages(ctx, a, result)
 }
 
-func (a Analyzer) analyzePage(p *crawler.Page, roll *rollup, opp *opportunities) []analyze.Issue {
-	if !p.IsHTML() || p.StatusCode != 200 {
-		return nil
+// AnalyzePage reports the page's own findings and returns, as facts, a *pageRecord of what the
+// page adds to the site-wide rollups and the opportunity ranking, with its canonical URL.
+func (a Analyzer) AnalyzePage(_ context.Context, p *crawler.Page) ([]analyze.Issue, any) {
+	if p.Doc == nil {
+		return nil, nil
 	}
+	rec := &pageRecord{canonical: analyze.CanonicalURL(p)}
+	if !p.IsHTML() || p.StatusCode != 200 {
+		return nil, rec // the opportunity ranking still pools its inbound links by canonical
+	}
+	rec.checked = true
+	return a.analyzePage(p, &rec.roll, &rec.opp), rec
+}
+
+// Finish replays every page's record in crawl order and reports the rollups and the ranked
+// opportunities.
+func (a Analyzer) Finish(_ context.Context, result *crawler.Result, facts analyze.Facts) []analyze.Issue {
+	roll := newRollup()
+	opp := newOpportunities()
+	for _, p := range result.Pages {
+		if rec, ok := facts[p].(*pageRecord); ok {
+			rec.roll.replay(roll)
+			rec.opp.replay(opp)
+		}
+	}
+	issues := roll.issues(analyze.SiteBase(result))
+	return append(issues, opp.issues(result, facts)...)
+}
+
+func (a Analyzer) analyzePage(p *crawler.Page, roll *rollRecorder, opp *oppRecorder) []analyze.Issue {
 	g, parseErrs := schemaorg.Parse(p.Doc)
 
 	var issues []analyze.Issue
