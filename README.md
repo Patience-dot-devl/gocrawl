@@ -226,6 +226,7 @@ Key crawl options:
 | Subdomains | `--subdomains` | Follow links to subdomains of the seed |
 | Output | `--out` / `--format` | File path and `json` / `csv` / `html` |
 | Site map | `--sitemap` | Write a `sitemap.xml`; the HTML report also has a Site map tab that draws the crawl as a visual node-link diagram with issues per page |
+| Save HTML | `--save-html` | Also save every crawled HTML page, gzipped with an index, to a directory for later analysis ([details](docs/output.md#saved-html)) |
 | Analyzers | `--analyzers` | Comma-separated allow-list |
 | Specialized checks | `--specialized` | Enable opt-in checks: AI-search heuristics, WordPress security probes, Shopify `/products.json` probe (off by default) |
 | Security audit | `--security-audit` | Enable the opt-in TLS/certificate, cookie, and response-header audit (off by default) |

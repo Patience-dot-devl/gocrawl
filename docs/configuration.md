@@ -5,7 +5,7 @@ scope: "Every option, flag, env var, and default; config layering; analyzer sele
 topic: "reference"
 status: "current"
 superseded_by: []
-updated: 2026-11-23
+updated: 2026-12-08
 depends_on: ["output.md", "analyzers.md", "web.md", "storage.md", "mcp.md"]
 sources: ["../internal/config/config.go", "../internal/crawler/types.go", "../internal/analyze/analyze.go", "../configs/example.yaml"]
 ---
@@ -67,6 +67,7 @@ default** (the value used when you set nothing).
 | `crawl.exclude` | `--exclude` | list of regex | *(none)* | Skip URLs matching any pattern. |
 | `output.format` | `--format` / `-f` | string | `json` | `json`, `csv`, or `html`. |
 | `output.path` | `--out` / `-o` | string | *(empty = stdout)* | File to write the report to. |
+| `output.save_html` | `--save-html` | string | *(none)* | Also save every crawled HTML page, gzipped with an index, to this directory for later analysis without recrawling. See [Saved HTML](output.md#saved-html). |
 | `output.sitemap_path` | `--sitemap` | string | *(none)* | Also write a standard `sitemap.xml` of crawled pages here. The HTML report always includes a [Site map tab](output.md#site-map). |
 | `output.fail_on` | `--fail-on` | string | *(empty)* | Exit with a non-zero status, after writing the report, if any issue is at or above this severity: `error`, `warning`, or `info`. See [Failing a CI build](#failing-a-ci-build). |
 | `output.per_page_info` | `--per-page-info` | bool | `false` | List every `info` finding on its page. By default an `info` finding that repeats identically across most of a host's pages is reported once for the host; see [Site-wide findings](output.md#site-wide-findings). |
@@ -605,6 +606,9 @@ output:
   # Exit with a non-zero status, after writing the report, if any issue is at or above this
   # severity: "error", "warning" or "info". Empty never fails. Useful as a CI gate.
   fail_on: ""
+  # Also save every crawled HTML page (gzipped, with an index) to this directory as it is
+  # fetched, for later analysis without recrawling. Must not hold another crawl's HTML.
+  save_html: ""
 
 analyzers:
   # If "enabled" is non-empty, only those analyzers run. Otherwise all run except those
