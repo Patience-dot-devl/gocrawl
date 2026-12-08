@@ -6,6 +6,13 @@ All notable changes to `gocrawl` are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- `gocrawl crawl --save-html DIR` (`output.save_html`) saves the HTML of every crawled page,
+  gzipped with a JSONL index and a manifest, while the crawl runs, so it can be read or
+  analyzed again later without recrawling. Cookie values in saved `Set-Cookie` headers are
+  redacted. See [`docs/output.md`](docs/output.md#saved-html).
+
 ### Changed
 
 - `docs/mcp.md` no longer claims the MCP `crawl` tool falls back to raw fetching for

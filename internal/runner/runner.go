@@ -38,6 +38,7 @@ import (
 	"github.com/Patience-dot-devl/gocrawl/internal/analyze/wordpress"
 	"github.com/Patience-dot-devl/gocrawl/internal/config"
 	"github.com/Patience-dot-devl/gocrawl/internal/crawler"
+	"github.com/Patience-dot-devl/gocrawl/internal/htmlarchive"
 	"github.com/Patience-dot-devl/gocrawl/internal/render"
 	"github.com/Patience-dot-devl/gocrawl/internal/report"
 	"github.com/Patience-dot-devl/gocrawl/internal/sitemapgen"
@@ -180,6 +181,22 @@ func Run(ctx context.Context, cfg config.Config, seed string, runOpts ...RunOpti
 		return nil, err
 	}
 
+	// --save-html: open the archive before anything is fetched, so a directory that already
+	// holds another crawl's HTML fails the run at once. Pages are saved from the per-page hook
+	// below, before the crawl drops their HTML.
+	var archive *htmlarchive.Writer
+	if cfg.Output.SaveHTML != "" {
+		if archive, err = htmlarchive.Create(cfg.Output.SaveHTML, givenSeed, cfg.Render); err != nil {
+			return nil, err
+		}
+		// Close on every return; the happy path closes it first, below, to report on it.
+		defer func() {
+			if archive != nil {
+				_, _ = archive.Close()
+			}
+		}()
+	}
+
 	// Analyzers that fetch extra resources (sitemap.xml, llms.txt, the --specialized probes)
 	// use a raw fetcher regardless of render mode. It's built fresh here rather than reusing
 	// engine's fetcher, so — unlike that fetcher and the robots fetcher inside crawler.New —
@@ -224,7 +241,14 @@ func Run(ctx context.Context, cfg config.Config, seed string, runOpts ...RunOpti
 	})
 	analyzers, skipped := planAnalyzers(reg, cfg.Analyzers, cfg.Crawl.StripQuery)
 	pipeline := analyze.NewPipeline(analyzers)
-	engine.SetPageHook(pipeline.OnPage, pipeline.Streams())
+	hook := pipeline.OnPage
+	if archive != nil {
+		hook = func(ctx context.Context, p *crawler.Page) {
+			pipeline.OnPage(ctx, p)
+			archive.Save(p)
+		}
+	}
+	engine.SetPageHook(hook, pipeline.Streams())
 	// attach before announcing the crawling phase, so a pause queued during the pre-pass is
 	// already in the engine's state when the phase event goes out.
 	settings.control.attach(engine)
@@ -273,6 +297,16 @@ func Run(ctx context.Context, cfg config.Config, seed string, runOpts ...RunOpti
 	}
 	if note := budgetNote(opts.MaxPages, result.Coverage.SitemapTotal); note != "" {
 		rep.Notes = append(rep.Notes, note)
+	}
+	if archive != nil {
+		saved, aerr := archive.Close()
+		dir := archive.Dir()
+		archive = nil
+		if aerr != nil {
+			rep.Notes = append(rep.Notes, fmt.Sprintf("saving HTML stopped early: %v; the %d pages saved before it are in %s", aerr, saved, dir))
+		} else {
+			rep.Notes = append(rep.Notes, fmt.Sprintf("HTML of %d pages saved to %s", saved, dir))
+		}
 	}
 
 	// The crawled site is rendered as a tab in the HTML report (report.Build attaches it). When

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -15,6 +17,7 @@ import (
 	"github.com/Patience-dot-devl/gocrawl/internal/analyze"
 	"github.com/Patience-dot-devl/gocrawl/internal/config"
 	"github.com/Patience-dot-devl/gocrawl/internal/crawler"
+	"github.com/Patience-dot-devl/gocrawl/internal/htmlarchive"
 )
 
 // reg builds the default registry. The fetcher is only used by analyzers at run time, not
@@ -739,5 +742,58 @@ func TestStreamingMatchesBatchOnOneCrawl(t *testing.T) {
 	want, _ := json.Marshal(batch)
 	if string(got) != string(want) {
 		t.Errorf("streamed issues differ from batch analysis of the same crawl\n got  %s\n want %s", got, want)
+	}
+}
+
+// TestRunSavesHTML crawls a small site with --save-html, running every analyzer, so the crawl
+// drops each page's body right after the per-page hook. The archive must still hold every HTML
+// page in full, and a second crawl into the same directory must be refused.
+func TestRunSavesHTML(t *testing.T) {
+	pages := map[string]string{
+		"/":  `<html><head><title>Home</title></head><body><a href="/a">a</a> <a href="/b">b</a></body></html>`,
+		"/a": `<html><head><title>Page A</title></head><body><a href="/">home</a></body></html>`,
+		"/b": `<html><head><title>Page B</title></head><body><a href="/">home</a></body></html>`,
+	}
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := pages[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, body)
+	}))
+	defer site.Close()
+
+	dir := filepath.Join(t.TempDir(), "html")
+	cfg := config.Default()
+	cfg.Output.SaveHTML = dir
+	rep, err := Run(context.Background(), cfg, site.URL+"/")
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if !slices.Contains(rep.Notes, fmt.Sprintf("HTML of 3 pages saved to %s", dir)) {
+		t.Errorf("notes = %q, want the archive note", rep.Notes)
+	}
+	entries, err := htmlarchive.ReadEntries(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != len(pages) {
+		t.Fatalf("archive holds %d pages, want %d: %+v", len(entries), len(pages), entries)
+	}
+	for _, e := range entries {
+		body, err := htmlarchive.ReadHTML(dir, e.File)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := strings.TrimPrefix(e.FinalURL, site.URL)
+		if want := pages[path]; string(body) != want {
+			t.Errorf("%s: archived %q, want %q", path, body, want)
+		}
+	}
+
+	if _, err := Run(context.Background(), cfg, site.URL+"/"); err == nil || !strings.Contains(err.Error(), "already holds") {
+		t.Errorf("second crawl into the same directory: err = %v, want a refusal", err)
 	}
 }
