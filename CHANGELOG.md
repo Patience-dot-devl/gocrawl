@@ -6,6 +6,8 @@ All notable changes to `gocrawl` are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.0.0-beta.4] - 2026-12-09
+
 ### Added
 
 - Report presets: `--preset seo|geo|site-health|sea|full` (`preset` in YAML, `preset` on the MCP
@@ -591,7 +593,8 @@ analyzer pipeline (technical SEO, redirects, broken links, `robots.txt`, `sitema
 coverage, structured data, Core Web Vitals, and AI-search readiness), JSON / CSV / HTML
 reports, standalone `sitemap.xml` output, and an MCP server for agentic tooling.
 
-[Unreleased]: https://github.com/Patience-dot-devl/gocrawl/compare/v1.0.0-beta.3...HEAD
+[Unreleased]: https://github.com/Patience-dot-devl/gocrawl/compare/v1.0.0-beta.4...HEAD
+[1.0.0-beta.4]: https://github.com/Patience-dot-devl/gocrawl/compare/v1.0.0-beta.3...v1.0.0-beta.4
 [1.0.0-beta.3]: https://github.com/Patience-dot-devl/gocrawl/compare/v1.0.0-beta.2...v1.0.0-beta.3
 [1.0.0-beta.2]: https://github.com/Patience-dot-devl/gocrawl/compare/v1.0.0-beta.1...v1.0.0-beta.2
 [1.0.0-beta.1]: https://github.com/Patience-dot-devl/gocrawl/compare/v0.10.0...v1.0.0-beta.1
