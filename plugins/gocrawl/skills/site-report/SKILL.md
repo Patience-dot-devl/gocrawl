@@ -70,8 +70,9 @@ at the first that works. Check with `gocrawl presets` after each one.
    ```bash
    go install github.com/Patience-dot-devl/gocrawl/cmd/gocrawl@latest
    ```
-   If the result has no `presets` command, the newest stable release predates presets. Install
-   from `main` instead: `go install github.com/Patience-dot-devl/gocrawl/cmd/gocrawl@main`.
+   If the result has no `presets` command, the newest stable release predates presets (`@latest`
+   skips pre-releases). Install the first release with presets, or a newer one:
+   `go install github.com/Patience-dot-devl/gocrawl/cmd/gocrawl@v1.0.0-beta.4`.
    The binary lands in `$(go env GOPATH)/bin`. If `gocrawl` isn't found afterwards, call it by
    that full path, or run `"$(go env GOPATH)/bin/gocrawl" path --yes` to add it to `PATH`.
 3. **Homebrew** (macOS/Linux): `brew install patience-dot-devl/tap/gocrawl`.
