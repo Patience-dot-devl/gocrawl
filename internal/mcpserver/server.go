@@ -1,6 +1,7 @@
 // Package mcpserver exposes gocrawl over the Model Context Protocol so agentic tools such
-// as Conductor or Claude Code can drive crawls directly. It registers two tools: "crawl"
-// (run a crawl + analysis and return a structured report) and "list_analyzers".
+// as Conductor or Claude Code can drive crawls directly. It registers four tools: "crawl"
+// (run a crawl + analysis and return a structured report), "audit" (run a preset and write
+// the styled audit report to files), "list_presets", and "list_analyzers".
 package mcpserver
 
 import (
@@ -9,8 +10,10 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/Patience-dot-devl/gocrawl/internal/analyze"
+	"github.com/Patience-dot-devl/gocrawl/internal/config"
 	"github.com/Patience-dot-devl/gocrawl/internal/crawler"
 	"github.com/Patience-dot-devl/gocrawl/internal/crawlrequest"
+	"github.com/Patience-dot-devl/gocrawl/internal/preset"
 	"github.com/Patience-dot-devl/gocrawl/internal/report"
 	"github.com/Patience-dot-devl/gocrawl/internal/runner"
 )
@@ -28,6 +31,8 @@ type CrawlReport struct {
 	StartedAt    string            `json:"started_at"`
 	FinishedAt   string            `json:"finished_at"`
 	PagesCrawled int               `json:"pages_crawled"`
+	Preset       string            `json:"preset,omitempty"`
+	Analyzers    []string          `json:"analyzers,omitempty"`
 	Summary      report.Summary    `json:"summary"`
 	Issues       []analyze.Issue   `json:"issues"`
 	Notes        []string          `json:"notes,omitempty"`
@@ -47,14 +52,52 @@ type ListAnalyzersOutput struct {
 	Analyzers []runner.AnalyzerInfo `json:"analyzers"`
 }
 
+// ListPresetsInput is the (empty) input for the "list_presets" tool.
+type ListPresetsInput struct{}
+
+// ListPresetsOutput lists the report presets.
+type ListPresetsOutput struct {
+	Presets []preset.Preset `json:"presets"`
+}
+
+// Option configures the server.
+type Option func(*settings)
+
+type settings struct {
+	reportsDir string
+}
+
+// WithReportsDir sets where the "audit" tool writes its report files (default
+// config.ReportsDir(), ~/.gocrawl/reports).
+func WithReportsDir(dir string) Option {
+	return func(s *settings) { s.reportsDir = dir }
+}
+
 // New builds the gocrawl MCP server.
-func New(version string) *mcp.Server {
+func New(version string, opts ...Option) *mcp.Server {
+	st := settings{reportsDir: config.ReportsDir()}
+	for _, o := range opts {
+		o(&st)
+	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "gocrawl", Version: version}, nil)
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "crawl",
-		Description: "Crawl a website and run the SEO/SEA analyzer pipeline, returning a structured report of issues (technical SEO, redirects, broken links, robots.txt, sitemap coverage, structured data, performance).",
+		Description: "Crawl a website and run the SEO/SEA analyzer pipeline, returning a structured report of issues (technical SEO, redirects, broken links, robots.txt, sitemap coverage, structured data, performance). Pass preset to run one of the ready-made audits. For a finished, styled report a person can read (HTML or PDF), use the audit tool instead.",
 	}, handleCrawl)
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name: "audit",
+		Description: "Crawl a website with a report preset (seo, geo, site-health, sea, full) and write a finished, pre-styled audit report: " +
+			"a self-contained HTML page (shareable as an artifact) and/or a print-ready PDF, plus the raw JSON. Returns the file paths and a compact " +
+			"summary (overall score and grade, per-section scores, top priorities) rather than every issue. Use this for 'make me an SEO report' requests; " +
+			"do not crawl the site any other way.",
+	}, st.handleAudit)
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "list_presets",
+		Description: "List the report presets the audit tool and the crawl tool's preset field accept, with the analyzers and report sections of each.",
+	}, handleListPresets)
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_analyzers",
@@ -86,11 +129,17 @@ func handleCrawl(ctx context.Context, _ *mcp.CallToolRequest, in CrawlInput) (*m
 		StartedAt:    rep.StartedAt,
 		FinishedAt:   rep.FinishedAt,
 		PagesCrawled: rep.PagesCrawled,
+		Preset:       rep.Preset,
+		Analyzers:    rep.Analyzers,
 		Summary:      rep.Summary,
 		Issues:       rep.Issues,
 		Notes:        rep.Notes,
 		Coverage:     cov,
 	}}, nil
+}
+
+func handleListPresets(_ context.Context, _ *mcp.CallToolRequest, _ ListPresetsInput) (*mcp.CallToolResult, ListPresetsOutput, error) {
+	return nil, ListPresetsOutput{Presets: preset.All()}, nil
 }
 
 func handleListAnalyzers(_ context.Context, _ *mcp.CallToolRequest, _ ListAnalyzersInput) (*mcp.CallToolResult, ListAnalyzersOutput, error) {

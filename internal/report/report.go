@@ -2,6 +2,8 @@
 package report
 
 import (
+	"bytes"
+	"context"
 	"embed"
 	"encoding/csv"
 	"encoding/json"
@@ -13,20 +15,29 @@ import (
 
 	"github.com/Patience-dot-devl/gocrawl/internal/analyze"
 	"github.com/Patience-dot-devl/gocrawl/internal/crawler"
+	"github.com/Patience-dot-devl/gocrawl/internal/preset"
+	"github.com/Patience-dot-devl/gocrawl/internal/render"
 	"github.com/Patience-dot-devl/gocrawl/internal/sitemapgen"
 )
 
-//go:embed report.html.tmpl
+//go:embed report.html.tmpl audit.html.tmpl
 var htmlTemplateFS embed.FS
 
 // Report is the serializable result of a crawl plus analysis.
 type Report struct {
-	Seed         string          `json:"seed"`
-	StartedAt    string          `json:"started_at"`
-	FinishedAt   string          `json:"finished_at"`
-	PagesCrawled int             `json:"pages_crawled"`
-	Summary      Summary         `json:"summary"`
-	Issues       []analyze.Issue `json:"issues"`
+	Seed         string `json:"seed"`
+	StartedAt    string `json:"started_at"`
+	FinishedAt   string `json:"finished_at"`
+	PagesCrawled int    `json:"pages_crawled"`
+	// Preset is the report preset the crawl ran under (see internal/preset), or empty. The
+	// audit and PDF formats use it to title, group and score the findings.
+	Preset string `json:"preset,omitempty"`
+	// Analyzers lists the analyzers that ran, in run order. The audit report uses it to tell a
+	// section that found nothing from a section that was never checked. Empty in reports from
+	// before this field existed, which the audit report reads as "every analyzer ran".
+	Analyzers []string        `json:"analyzers,omitempty"`
+	Summary   Summary         `json:"summary"`
+	Issues    []analyze.Issue `json:"issues"`
 	// Notes carries human-readable advisories about the run itself (e.g. analyzers skipped
 	// because of a conflicting option), not page findings. Omitted when empty.
 	Notes []string `json:"notes,omitempty"`
@@ -85,13 +96,19 @@ type Reporter interface {
 	Write(w io.Writer, r *Report) error
 }
 
-// For returns the Reporter for the given format ("json", "csv", or "html"; default json).
+// For returns the Reporter for the given format ("json", "csv", "html", "audit" or "pdf";
+// default json). The audit and PDF reporters draw the report with its own preset; use
+// AuditReporter / PDFReporter directly to pick another.
 func For(format string) Reporter {
 	switch strings.ToLower(format) {
 	case "csv":
 		return CSVReporter{}
 	case "html":
 		return HTMLReporter{}
+	case "audit":
+		return AuditReporter{}
+	case "pdf":
+		return PDFReporter{}
 	default:
 		return JSONReporter{}
 	}
@@ -164,6 +181,54 @@ func (HTMLReporter) Write(w io.Writer, r *Report) error {
 		return fmt.Errorf("parse html template: %w", err)
 	}
 	return tmpl.Execute(w, r)
+}
+
+// AuditReporter writes the styled audit report: a self-contained, print-ready HTML page with an
+// overall score, an executive summary, top priorities and one scored section per area of the
+// preset. Preset overrides the report's own preset when set.
+type AuditReporter struct {
+	Preset *preset.Preset
+}
+
+// Write implements Reporter.
+func (a AuditReporter) Write(w io.Writer, r *Report) error {
+	p := auditPreset(r)
+	if a.Preset != nil {
+		p = *a.Preset
+	}
+	tmpl, err := template.New("audit.html.tmpl").Funcs(template.FuncMap{
+		"pageWord":   pageWord,
+		"scoreClass": scoreClass,
+		"trimURL":    trimURL,
+	}).ParseFS(htmlTemplateFS, "audit.html.tmpl")
+	if err != nil {
+		return fmt.Errorf("parse audit template: %w", err)
+	}
+	return tmpl.Execute(w, BuildAudit(r, p))
+}
+
+// PDFReporter writes the audit report as a PDF, printed by a headless Chromium (see
+// render.PrintPDF), so it needs Chrome or Chromium installed. Preset is as for AuditReporter.
+type PDFReporter struct {
+	Preset *preset.Preset
+}
+
+// Write implements Reporter.
+func (p PDFReporter) Write(w io.Writer, r *Report) error {
+	var buf bytes.Buffer
+	if err := AuditReporter(p).Write(&buf, r); err != nil {
+		return err
+	}
+	pr := auditPreset(r)
+	if p.Preset != nil {
+		pr = *p.Preset
+	}
+	pdf, err := render.PrintPDF(context.Background(), buf.Bytes(), pr.Title+" · "+hostOfURL(r.Seed))
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(pdf)
+	return err
 }
 
 func severityClass(s string) string {

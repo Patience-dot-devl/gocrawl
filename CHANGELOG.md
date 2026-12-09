@@ -8,6 +8,26 @@ All notable changes to `gocrawl` are documented here. The format is based on
 
 ### Added
 
+- Report presets: `--preset seo|geo|site-health|sea|full` (`preset` in YAML, `preset` on the MCP
+  `crawl` tool and the web API) runs a ready-made audit. Each preset picks its analyzers and
+  opt-in checks, such as the specialized AI-search checks for `geo` and the security audit for
+  `site-health`. An explicit `--analyzers` or other flag still overrides the preset.
+  `gocrawl presets` lists them. The JSON report records the `preset` and the `analyzers` that
+  ran.
+- Two styled report formats: `--format audit` writes a self-contained, print-ready HTML audit
+  with an overall score and grade, an executive summary, top priorities, one scored section per
+  area with fixes, and a methodology appendix. `--format pdf` prints the same report to PDF
+  through headless Chrome/Chromium. Both work from `gocrawl render` too, and `render --preset`
+  redraws a saved crawl as another preset's report. The web API's export accepts
+  `format=audit|pdf`.
+- MCP tools `audit` (run a preset and write the audit HTML/PDF/JSON under
+  `~/.gocrawl/reports`, returning file paths and a compact score summary) and `list_presets`.
+  `gocrawl mcp --reports-dir` moves the output directory.
+- A Claude Code plugin in this repository (`/plugin install gocrawl --marketplace
+  Patience-dot-devl/gocrawl`). It registers the gocrawl MCP server and adds a `site-report`
+  skill that turns one prompt into a finished SEO, GEO, site-health or SEA report as an artifact
+  or PDF. If gocrawl isn't installed, the skill installs it. It runs everything through gocrawl
+  and never writes a crawler of its own.
 - `gocrawl crawl --save-html DIR` (`output.save_html`) saves the HTML of every crawled page,
   gzipped with a JSONL index and a manifest, while the crawl runs, so it can be read or
   analyzed again later without recrawling. Cookie values in saved `Set-Cookie` headers are

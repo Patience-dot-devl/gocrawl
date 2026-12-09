@@ -30,7 +30,7 @@ var (
 // referenceOrder is the reading order of the reference guides in the docs/README.md index.
 // A new reference doc must be added here; the test says so if it is missing.
 var referenceOrder = []string{
-	"install", "configuration", "analyzers", "output", "storage", "redirect-check",
+	"install", "configuration", "analyzers", "presets", "output", "storage", "redirect-check",
 	"mcp", "web", "architecture", "roadmap",
 }
 

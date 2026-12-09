@@ -75,7 +75,7 @@ analyzers, and hands everything to the report builder.
 
 | Package | Responsibility |
 | --- | --- |
-| `cmd/gocrawl` | CLI (Cobra): `crawl`, `render` (re-emit a saved JSON report or stored crawl as HTML/CSV without recrawling), `history` / `compare` (list and diff stored crawls), `check-redirects`, `analyzers list`, `init`, `path`, `mcp`, `serve`, interactive mode. |
+| `cmd/gocrawl` | CLI (Cobra): `crawl`, `presets` (list the report presets), `render` (re-emit a saved JSON report or stored crawl as HTML/CSV without recrawling), `history` / `compare` (list and diff stored crawls), `check-redirects`, `analyzers list`, `init`, `path`, `mcp`, `serve`, interactive mode. |
 | `internal/config` | Layered config (defaults → YAML → env → flags) compiled into `crawler.Options`. |
 | `internal/crawler` | Concurrent crawl engine, HTTP fetcher, robots.txt, URL normalization, scope rules, link extraction. Defines `Page`, `Link`, `Redirect`, `Result`, `Options`, `Fetcher`. |
 | `internal/render` | Render-mode fetcher selection; headless rendering via chromedp (Core Web Vitals). |
@@ -92,8 +92,9 @@ analyzers, and hands everything to the report builder.
 | `internal/jsonopts` | The `encoding/json/v2` decode options: strict v2 defaults for gocrawl's own data, and `Crawled` (v1-style leniency) for JSON taken from crawled pages. |
 | `internal/htmlarchive` | Opt-in `--save-html`: saves each crawled HTML page (gzipped, with a JSONL index and a manifest) from the per-page hook, before the crawl drops it. |
 | `internal/atomicfile` | Atomic file writes (temp file + rename) so a failed overwrite never corrupts a previous artifact. |
-| `internal/report` | Builds the `Report` and serializes it (JSON, CSV, HTML); issue explanations live here. |
-| `internal/mcpserver` | Exposes `crawl` and `list_analyzers` over MCP. |
+| `internal/report` | Builds the `Report` and serializes it (JSON, CSV, HTML, and the styled `audit` HTML / `pdf` report); issue explanations and the audit's grouping and scoring live here. |
+| `internal/preset` | Report presets (`seo`, `geo`, `site-health`, `sea`, `full`): the analyzers and opt-in modes each audit runs, and the sections the audit report groups and scores findings in. `Resolve` applies a config's preset before explicit flags. |
+| `internal/mcpserver` | Exposes `crawl`, `audit` (preset crawl → report files + compact summary), `list_presets` and `list_analyzers` over MCP. |
 | `internal/crawlrequest` | Maps a user-facing crawl request onto `config.Config`; the mapping shared by the MCP `crawl` tool and the web API. |
 | `internal/webserver` | REST API (start/poll/cancel/export crawls) plus the embedded web UI (built from `web/`, see `docs/web.md`). |
 
@@ -209,6 +210,22 @@ default.
 4. Add a unit test with an HTML fixture under `testdata/`.
 
 No engine changes needed. This is exactly how the SEA and AI-search analyzers were added.
+
+## Report presets and the Claude Code plugin
+
+A preset (`internal/preset`) names the analyzers an audit runs and the sections its styled
+report scores. When you add an analyzer, also add it to a section of the `full` preset (a test
+fails until you do) and to any other preset it belongs in. Each preset may name an analyzer in
+one section only. The `audit` / `pdf` formats, scoring and template are in `internal/report`
+(`audit.go`, `audit.html.tmpl`); `docs/presets.md` documents the scoring weights, so keep them
+in sync.
+
+`.claude-plugin/marketplace.json` and `plugins/gocrawl/` make this repository a Claude Code
+plugin marketplace: the plugin registers `gocrawl mcp` and ships the `site-report` skill, which
+turns a one-line prompt into a finished report. The skill must only ever drive gocrawl (MCP
+`audit` tool or CLI), installing gocrawl when it's missing, and never crawl or scrape a site by
+other means. Validate changes with `claude plugin validate ./plugins/gocrawl` and
+`claude plugin validate ./`.
 
 ## Build, test, lint
 

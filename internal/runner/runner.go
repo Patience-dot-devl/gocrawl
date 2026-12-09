@@ -272,6 +272,10 @@ func Run(ctx context.Context, cfg config.Config, seed string, runOpts ...RunOpti
 	}
 
 	rep := report.Build(result, issues)
+	rep.Preset = cfg.Preset
+	for _, a := range analyzers {
+		rep.Analyzers = append(rep.Analyzers, a.Name())
+	}
 	// Every analyzer has read what it needs from each page's body/DOM (analyze.Run, above),
 	// and report.Build just finished the one remaining reader (the site-map tree's per-page
 	// title, extracted from Doc). Nothing touches them after this point, so release them now

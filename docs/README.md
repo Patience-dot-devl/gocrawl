@@ -10,10 +10,11 @@ the [project README](../README.md) for install and a quick start; come here for 
 | [Install & run](install.md) | Per-platform install on Windows, macOS, and Linux — `go install`, building from source, PATH setup, verifying, running, and the optional headless browser. |
 | [Configuration](configuration.md) | Every option, flag, env var, and default; config layering; analyzer selection; annotated example config. |
 | [Analyzers](analyzers.md) | What each of the twenty-five analyzers checks (technical SEO + SEA + AI search + WordPress + Shopify), with every issue code, severity, threshold, and `data` field. |
+| [Report presets](presets.md) | The seo, geo, site-health, sea and full presets; the styled audit and PDF reports; scoring; one-prompt reports from Claude Code |
 | [Output / report](output.md) | The JSON, CSV, and HTML report formats — `Report`, `Summary`, `Issue` — with examples. |
 | [Storage & comparison](storage.md) | Saving crawls (`--save`), listing them (`gocrawl history`), and diffing them over time (`gocrawl compare`, with a `--fail-on-new` CI gate). |
 | [Redirect-rule verification](redirect-check.md) | Checking a HubSpot-style redirect-rule CSV export against a live site with `gocrawl check-redirects`. |
-| [MCP server](mcp.md) | Running gocrawl as an MCP server, registering it with clients, and the `crawl` / `list_analyzers` tool schemas. |
+| [MCP server](mcp.md) | Running gocrawl as an MCP server, registering it with clients, and the `crawl` / `audit` / `list_presets` / `list_analyzers` tool schemas. |
 | [Web UI](web.md) | Running `gocrawl serve`, the embedded browser UI, the REST API it's built on, and building the frontend from source. |
 | [Architecture](architecture.md) | How the engine, analyzer pipeline, and report builder fit together; the package map; adding an analyzer. |
 | [Roadmap](roadmap.md) | What's shipped (incl. the SEA and AI-search analyzers), what's in progress, and what's planned. |

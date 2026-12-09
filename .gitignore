@@ -12,6 +12,8 @@ report.json
 report.csv
 *.report.json
 *.report.csv
+# Styled reports written by the site-report skill / `gocrawl crawl --format audit|pdf`
+/reports/
 
 # Web frontend build output. `make web-build` (or `npm run build` in web/) writes straight
 # into internal/webserver/webui/dist/, embedded by internal/webserver/assets.go. Only the

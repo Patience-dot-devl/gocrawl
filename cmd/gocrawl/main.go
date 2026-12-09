@@ -56,6 +56,7 @@ func newRootCmd() *cobra.Command {
 
 	root.AddCommand(newCrawlCmd())
 	root.AddCommand(newAnalyzersCmd())
+	root.AddCommand(newPresetsCmd())
 	root.AddCommand(newInitCmd())
 	root.AddCommand(newRenderCmd())
 	root.AddCommand(newHistoryCmd())

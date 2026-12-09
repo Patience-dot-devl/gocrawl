@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} — {{.Host}}</title>
+<style>
+  :root {
+    --ink:#16181d; --ink-2:#4a4f5c; --ink-3:#7a7f8c; --paper:#ffffff; --bg:#f4f4f1;
+    --rule:#e3e2dc; --soft:#f7f7f4; --accent:#0f5b57; --accent-soft:#e3efed;
+    --error:#b42318; --error-soft:#fdecea; --warning:#a15c07; --warning-soft:#fdf3e2;
+    --info:#2c5aa0; --info-soft:#e9effa; --good:#1d7a46; --fair:#b26b00; --poor:#b42318;
+    --track:#e8e7e1;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ink:#ecebe6; --ink-2:#b9b8b1; --ink-3:#8d8c86; --paper:#1c1d21; --bg:#131417;
+      --rule:#2f3036; --soft:#232429; --accent:#5fc2b8; --accent-soft:#1d3533;
+      --error:#f2867b; --error-soft:#3a2120; --warning:#f0b35a; --warning-soft:#382c19;
+      --info:#8cb2f0; --info-soft:#1e2a3d; --good:#5fcf8f; --fair:#f0b35a; --poor:#f2867b;
+      --track:#2f3036;
+    }
+  }
+  :root[data-theme="dark"] {
+    --ink:#ecebe6; --ink-2:#b9b8b1; --ink-3:#8d8c86; --paper:#1c1d21; --bg:#131417;
+    --rule:#2f3036; --soft:#232429; --accent:#5fc2b8; --accent-soft:#1d3533;
+    --error:#f2867b; --error-soft:#3a2120; --warning:#f0b35a; --warning-soft:#382c19;
+    --info:#8cb2f0; --info-soft:#1e2a3d; --good:#5fcf8f; --fair:#f0b35a; --poor:#f2867b;
+    --track:#2f3036;
+  }
+  * { box-sizing:border-box; }
+  html { -webkit-text-size-adjust:100%; }
+  body {
+    margin:0; background:var(--bg); color:var(--ink);
+    font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Helvetica,Arial,sans-serif;
+    -webkit-print-color-adjust:exact; print-color-adjust:exact;
+  }
+  .doc { max-width:880px; margin:0 auto; padding:24px 16px 64px; }
+  .sheet {
+    background:var(--paper); border:1px solid var(--rule); border-radius:10px;
+    padding:40px 48px; margin-bottom:20px;
+  }
+  @media (max-width:640px) { .sheet { padding:24px 18px; } }
+  h1,h2,h3 { line-height:1.2; margin:0; letter-spacing:-.01em; }
+  h2 { font-size:22px; }
+  h3 { font-size:16px; }
+  p { margin:.6em 0; }
+  a { color:var(--accent); }
+  code { font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+  .eyebrow { text-transform:uppercase; letter-spacing:.12em; font-size:11.5px; font-weight:600; color:var(--accent); }
+  .muted { color:var(--ink-3); }
+
+  /* Cover */
+  .cover-top { display:flex; justify-content:space-between; align-items:center; gap:12px; border-bottom:2px solid var(--ink); padding-bottom:12px; }
+  .brand { font-weight:700; letter-spacing:.02em; }
+  .brand span { color:var(--accent); }
+  .cover h1 { font-size:38px; margin:40px 0 8px; }
+  .cover .site { font-size:20px; color:var(--ink-2); word-break:break-all; }
+  .cover .meta { margin-top:6px; color:var(--ink-3); font-size:13.5px; }
+  .cover-grid { display:grid; grid-template-columns:200px 1fr; gap:36px; align-items:center; margin:40px 0 32px; }
+  @media (max-width:640px) { .cover-grid { grid-template-columns:1fr; justify-items:center; } .cover-grid > div:last-child { width:100%; } }
+  .ring {
+    --p:0; width:180px; height:180px; border-radius:50%;
+    background:conic-gradient(var(--ring-color) calc(var(--p) * 1%), var(--track) 0);
+    display:grid; place-items:center;
+  }
+  .ring.good { --ring-color:var(--good); } .ring.fair { --ring-color:var(--fair); } .ring.poor { --ring-color:var(--poor); }
+  .ring-inner { width:142px; height:142px; border-radius:50%; background:var(--paper); display:grid; place-items:center; text-align:center; }
+  .ring-score { font-size:46px; font-weight:700; line-height:1; }
+  .ring-label { font-size:12px; color:var(--ink-3); margin-top:4px; }
+  .grade { display:inline-block; font-weight:700; border-radius:6px; padding:1px 8px; font-size:13px; color:#fff; }
+  .grade.good { background:var(--good); } .grade.fair { background:var(--fair); } .grade.poor { background:var(--poor); }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .grade { color:#111; } }
+  :root[data-theme="dark"] .grade { color:#111; }
+  .tiles { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+  @media (max-width:640px) { .tiles { grid-template-columns:repeat(2,1fr); } }
+  .tile { background:var(--soft); border:1px solid var(--rule); border-radius:8px; padding:12px 14px; }
+  .tile b { display:block; font-size:24px; line-height:1.1; font-variant-numeric:tabular-nums; }
+  .tile span { font-size:12px; color:var(--ink-3); }
+  .tile.err b { color:var(--error); } .tile.warn b { color:var(--warning); } .tile.inf b { color:var(--info); }
+
+  /* Scorecard */
+  .scorecard { margin-top:8px; }
+  .sc-row { display:grid; grid-template-columns:minmax(0,44%) 1fr 52px 120px; gap:0 12px; align-items:center; padding:9px 0; border-bottom:1px solid var(--rule); }
+  .sc-row a { color:inherit; text-decoration:none; }
+  .sc-row .num { text-align:right; font-weight:600; font-variant-numeric:tabular-nums; }
+  .sc-row .counts { text-align:right; font-size:12.5px; color:var(--ink-3); white-space:nowrap; }
+  .sc-row .unchecked { grid-column:2 / -1; }
+  @media (max-width:640px) {
+    .sc-row { grid-template-columns:1fr 44px; gap:6px 10px; }
+    .sc-row .bar { grid-column:1 / -1; grid-row:2; }
+    .sc-row .counts { display:none; }
+    .sc-row .unchecked { grid-column:1 / -1; }
+  }
+  .bar { height:8px; background:var(--track); border-radius:4px; overflow:hidden; }
+  .bar i { display:block; height:100%; border-radius:4px; }
+  .bar i.good { background:var(--good); } .bar i.fair { background:var(--fair); } .bar i.poor { background:var(--poor); }
+  .unchecked { color:var(--ink-3); font-style:italic; font-size:13px; }
+
+  /* Summary & priorities */
+  .highlights { padding-left:1.2em; margin:12px 0 0; }
+  .highlights li { margin:.35em 0; }
+  .prio { counter-reset:prio; list-style:none; padding:0; margin:16px 0 0; }
+  .prio > li { counter-increment:prio; position:relative; padding:14px 16px 14px 54px; border:1px solid var(--rule); border-radius:8px; margin-bottom:10px; break-inside:avoid; }
+  .prio > li::before { content:counter(prio); position:absolute; left:16px; top:14px; width:26px; height:26px; border-radius:50%; background:var(--ink); color:var(--paper); font-weight:700; font-size:13px; display:grid; place-items:center; }
+  .prio .head { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:baseline; }
+  .prio .head strong { font-size:15px; }
+  .prio dl { display:grid; grid-template-columns:72px 1fr; gap:4px 12px; margin:10px 0 0; font-size:13.5px; }
+  .prio dt { color:var(--ink-3); font-weight:600; }
+  .prio dd { margin:0; }
+
+  .chip { display:inline-block; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; padding:2px 7px; border-radius:4px; }
+  .chip.error { color:var(--error); background:var(--error-soft); }
+  .chip.warning { color:var(--warning); background:var(--warning-soft); }
+  .chip.info { color:var(--info); background:var(--info-soft); }
+  .pages { font-size:12.5px; color:var(--ink-3); white-space:nowrap; }
+
+  /* Sections */
+  .sec-head { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; border-bottom:2px solid var(--ink); padding-bottom:12px; margin-bottom:12px; }
+  .sec-score { text-align:right; flex:none; }
+  .sec-score b { font-size:30px; line-height:1; font-variant-numeric:tabular-nums; }
+  .sec-score b.good { color:var(--good); } .sec-score b.fair { color:var(--fair); } .sec-score b.poor { color:var(--poor); }
+  .sec-intro { color:var(--ink-2); }
+  .finding { border-top:1px solid var(--rule); padding:16px 0; break-inside:avoid; }
+  .finding:first-of-type { border-top:none; }
+  .finding .head { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:baseline; }
+  .finding .head strong { font-size:15px; flex:1 1 300px; }
+  .finding .code { color:var(--ink-3); }
+  .finding .grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:10px; font-size:13.5px; }
+  @media (max-width:640px) { .finding .grid { grid-template-columns:1fr; } }
+  .finding .lbl { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:var(--ink-3); margin-bottom:2px; }
+  .examples { margin:10px 0 0; padding:10px 12px; background:var(--soft); border-radius:6px; font-size:12.5px; }
+  .examples ul { margin:4px 0 0; padding-left:1.1em; }
+  .examples li { word-break:break-all; }
+  .sample { font-size:13px; color:var(--ink-2); margin-top:6px; }
+  .clean { background:var(--accent-soft); color:var(--accent); border-radius:8px; padding:12px 14px; font-weight:600; }
+  .obs { margin-top:18px; }
+  .obs table { width:100%; border-collapse:collapse; font-size:13px; }
+  .obs td { border-top:1px solid var(--rule); padding:7px 8px 7px 0; vertical-align:top; }
+  .obs td.n { white-space:nowrap; text-align:right; color:var(--ink-3); }
+
+  /* About */
+  .about dl { display:grid; grid-template-columns:170px 1fr; gap:6px 16px; font-size:14px; }
+  @media (max-width:640px) { .about dl { grid-template-columns:1fr; } }
+  .about dt { color:var(--ink-3); font-weight:600; }
+  .about dd { margin:0; }
+  .notes { padding-left:1.2em; font-size:13.5px; }
+  .tip { border-left:3px solid var(--accent); background:var(--accent-soft); padding:10px 14px; border-radius:0 6px 6px 0; font-size:13.5px; margin:14px 0; }
+  footer.colophon { text-align:center; color:var(--ink-3); font-size:12px; margin-top:8px; }
+
+  @page { size:A4; margin:14mm 14mm 16mm; }
+  @media print {
+    :root, :root:not([data-theme="light"]), :root[data-theme="dark"] {
+      --ink:#16181d; --ink-2:#4a4f5c; --ink-3:#6c717d; --paper:#ffffff; --bg:#ffffff;
+      --rule:#dddcd5; --soft:#f6f6f3; --accent:#0f5b57; --accent-soft:#e3efed;
+      --error:#b42318; --error-soft:#fdecea; --warning:#a15c07; --warning-soft:#fdf3e2;
+      --info:#2c5aa0; --info-soft:#e9effa; --good:#1d7a46; --fair:#b26b00; --poor:#b42318; --track:#e8e7e1;
+    }
+    body { font-size:12.5px; background:#fff; }
+    .doc { max-width:none; padding:0; }
+    .sheet { border:none; border-radius:0; padding:0; margin:0; break-after:page; }
+    .sheet:last-of-type { break-after:auto; }
+    .grade { color:#fff !important; }
+    .cover h1 { margin-top:24mm; }
+    a { color:inherit; text-decoration:none; }
+    footer.colophon { display:none; }
+  }
+</style>
+</head>
+<body>
+<div class="doc">
+
+<section class="sheet cover">
+  <div class="cover-top">
+    <div class="brand">go<span>crawl</span></div>
+    <div class="eyebrow">{{.Title}}</div>
+  </div>
+  <h1>{{.Title}}</h1>
+  <div class="site">{{.Host}}</div>
+  <div class="meta">{{.Date}} · {{.Pages}} {{pageWord .Pages}} crawled from <code>{{.Seed}}</code></div>
+
+  <div class="cover-grid">
+    <div class="ring {{scoreClass .Score}}" style="--p:{{.Score}}" role="img" aria-label="Overall score {{.Score}} out of 100">
+      <div class="ring-inner"><div><div class="ring-score">{{.Score}}</div><div class="ring-label">out of 100 · <span class="grade {{scoreClass .Score}}">{{.Grade}}</span></div></div></div>
+    </div>
+    <div>
+      <div class="tiles">
+        <div class="tile"><b>{{.Pages}}</b><span>Pages crawled</span></div>
+        <div class="tile err"><b>{{.Errors}}</b><span>Errors</span></div>
+        <div class="tile warn"><b>{{.Warnings}}</b><span>Warnings</span></div>
+        <div class="tile inf"><b>{{.Infos}}</b><span>Observations</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="eyebrow">Scorecard</div>
+  <div class="scorecard">
+    {{range .Sections}}
+    <div class="sc-row">
+      <a href="#sec-{{.ID}}">{{.Title}}</a>
+      {{if .Checked}}
+      <div class="bar"><i class="{{scoreClass .Score}}" style="width:{{.Score}}%"></i></div>
+      <div class="num">{{.Score}}</div>
+      <div class="counts">{{.Errors}} err · {{.Warnings}} warn</div>
+      {{else}}
+      <div class="unchecked">Not checked in this crawl</div>
+      {{end}}
+    </div>
+    {{end}}
+  </div>
+</section>
+
+<section class="sheet">
+  <div class="eyebrow">Executive summary</div>
+  <h2 style="margin-top:6px">What we found</h2>
+  <p>{{.Intro}}</p>
+  <ul class="highlights">{{range .Highlights}}<li>{{.}}</li>{{end}}</ul>
+
+  <h2 style="margin-top:28px">Top priorities</h2>
+  {{if .Priorities}}
+  <ol class="prio">
+    {{range .Priorities}}
+    <li>
+      <div class="head"><span class="chip {{.Severity}}">{{.Severity}}</span><strong>{{.Headline}}</strong><span class="pages">{{.Pages}} {{pageWord .Pages}}</span></div>
+      {{with .Explanation}}<dl><dt>Impact</dt><dd>{{.Impact}}</dd><dt>Fix</dt><dd>{{.Fix}}</dd></dl>{{else}}<div class="sample">{{.Sample}}</div>{{end}}
+    </li>
+    {{end}}
+  </ol>
+  {{else}}
+  <p class="clean">Nothing to fix: no errors or warnings in the areas this audit covers.</p>
+  {{end}}
+</section>
+
+{{range .Sections}}
+<section class="sheet" id="sec-{{.ID}}">
+  <div class="sec-head">
+    <div>
+      <div class="eyebrow">Section</div>
+      <h2 style="margin-top:4px">{{.Title}}</h2>
+    </div>
+    <div class="sec-score">
+      {{if .Checked}}<b class="{{scoreClass .Score}}">{{.Score}}</b><div class="muted" style="font-size:12px">score · <span class="grade {{scoreClass .Score}}">{{.Grade}}</span></div>{{else}}<span class="unchecked">Not checked</span>{{end}}
+    </div>
+  </div>
+  <p class="sec-intro">{{.Intro}}</p>
+
+  {{if not .Checked}}
+  <p class="muted">The analyzers behind this section did not run in this crawl, so it is not scored.</p>
+  {{else if not .Findings}}
+  <p class="clean">No errors or warnings in this area.</p>
+  {{end}}
+
+  {{range .Findings}}
+  <div class="finding">
+    <div class="head"><span class="chip {{.Severity}}">{{.Severity}}</span><strong>{{.Headline}}</strong><span class="pages">{{.Pages}} {{pageWord .Pages}}</span></div>
+    <div class="code"><code>{{.Code}}</code></div>
+    {{with .Explanation}}
+    <div class="grid">
+      <div><div class="lbl">Why it matters</div>{{.Impact}}</div>
+      <div><div class="lbl">How to fix</div>{{.Fix}}</div>
+    </div>
+    {{end}}
+    {{if .Examples}}
+    <div class="examples"><b>Sample finding:</b> {{.Sample}}
+      <div class="lbl" style="margin-top:8px">{{if gt .Pages (len .Examples)}}First {{len .Examples}} of {{.Pages}} affected pages{{else}}Affected {{pageWord .Pages}}{{end}}</div>
+      <ul>{{range .Examples}}<li><a href="{{.}}">{{trimURL .}}</a></li>{{end}}</ul>
+    </div>
+    {{end}}
+  </div>
+  {{end}}
+
+  {{if .Observations}}
+  <div class="obs">
+    <h3>Observations <span class="muted" style="font-weight:400">— informational, not scored</span></h3>
+    <table>
+      {{range .Observations}}
+      <tr><td>{{.Headline}} <span class="code muted"><code>{{.Code}}</code></span></td><td class="n">{{.Pages}} {{pageWord .Pages}}</td></tr>
+      {{end}}
+    </table>
+  </div>
+  {{end}}
+</section>
+{{end}}
+
+<section class="sheet about">
+  <div class="eyebrow">Appendix</div>
+  <h2 style="margin-top:6px">About this audit</h2>
+  <dl style="margin-top:16px">
+    <dt>Site</dt><dd><code>{{.Seed}}</code></dd>
+    <dt>Date</dt><dd>{{.Date}}</dd>
+    <dt>Pages crawled</dt><dd>{{.Pages}}</dd>
+    <dt>Preset</dt><dd><code>{{.Preset}}</code> — {{.Title}}</dd>
+    {{if .Analyzers}}<dt>Analyzers run</dt><dd>{{range $i, $a := .Analyzers}}{{if $i}}, {{end}}<code>{{$a}}</code>{{end}}</dd>{{end}}
+  </dl>
+  {{if .RenderHint}}
+  <div class="tip">For the fullest results, run this audit with <code>--render {{.RenderHint}}</code>: some checks compare what a browser sees with what a non-JavaScript crawler sees, and those need a local Chrome or Chromium.</div>
+  {{end}}
+  {{if .OutOfPreset}}
+  <p class="muted">{{.OutOfPreset}} finding{{if ne .OutOfPreset 1}}s{{end}} from analyzers outside this preset {{if eq .OutOfPreset 1}}is{{else}}are{{end}} not included in this report.</p>
+  {{end}}
+  <h3 style="margin-top:22px">How the score works</h3>
+  <p>Each section starts at 100. It loses up to 60 points for the share of crawled pages its errors and warnings affect (a warning weighs about a third of an error), and up to 40 points for how many distinct problems it has (8 per error type, 3 per warning type). Observations never cost points. The overall score is the average of the sections that were checked. Grades: A ≥ 90, B ≥ 80, C ≥ 65, D ≥ 50, otherwise F.</p>
+  {{if .Notes}}
+  <h3 style="margin-top:22px">Notes on this crawl</h3>
+  <ul class="notes">{{range .Notes}}<li>{{.}}</li>{{end}}</ul>
+  {{end}}
+  <p class="muted" style="margin-top:22px;font-size:12.5px">Generated by gocrawl, a free, open-source crawler for SEO, SEA and AI-search audits. Findings come from an automated crawl and are a starting point for review, not a substitute for it.</p>
+</section>
+
+<footer class="colophon">gocrawl · {{.Title}} · {{.Host}} · {{.Date}}</footer>
+</div>
+</body>
+</html>

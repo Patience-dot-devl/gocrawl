@@ -6,7 +6,7 @@ topic: "reference"
 status: "current"
 superseded_by: []
 updated: 2026-11-23
-depends_on: ["web.md", "configuration.md", "mcp.md"]
+depends_on: ["web.md", "configuration.md", "mcp.md", "presets.md"]
 sources: ["../.goreleaser.yaml", "../Makefile"]
 ---
 # Installing & running gocrawl
@@ -255,6 +255,20 @@ gocrawl crawl https://example.com --render headless --format html --out report.h
 `gocrawl mcp` runs it as a Model Context Protocol server over stdio so agent tools can drive
 crawls. The `gocrawl` command must be on the client's `PATH` (or referenced by absolute path
 — `C:\Users\you\go\bin\gocrawl.exe` on Windows). See the [MCP server guide](mcp.md).
+
+## Use from Claude Code (plugin)
+
+This repository is also a Claude Code plugin marketplace. Its `gocrawl` plugin registers the
+MCP server (`gocrawl mcp`) and adds the `site-report` skill, which turns a one-line prompt into
+a styled SEO, GEO, site-health or SEA report (see [Report presets](presets.md)). In Claude Code:
+
+```text
+/plugin install gocrawl --marketplace Patience-dot-devl/gocrawl
+```
+
+The plugin's MCP server runs the `gocrawl` binary from your `PATH`, so install gocrawl first by
+one of the methods above. If it's missing, the skill installs it for you and uses the CLI until
+the next session starts the MCP server.
 
 ## Troubleshooting
 

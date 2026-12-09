@@ -13,11 +13,13 @@ import (
 
 	"github.com/Patience-dot-devl/gocrawl/internal/config"
 	"github.com/Patience-dot-devl/gocrawl/internal/crawler"
+	"github.com/Patience-dot-devl/gocrawl/internal/preset"
 )
 
 // Params is a user-facing crawl request. Optional fields override config.Default().
 type Params struct {
 	URL                   string   `json:"url" jsonschema:"Seed URL to crawl (e.g. https://example.com)"`
+	Preset                string   `json:"preset,omitempty" jsonschema:"Report preset: seo, geo (AI search readiness), site-health, sea, or full. Selects the analyzers and opt-in checks for that audit; analyzers, specialized and security_audit, when given, override it"`
 	Depth                 *int     `json:"depth,omitempty" jsonschema:"Maximum link hops from the seed (default 0 = unlimited; the crawl is bounded by max_pages)"`
 	MaxPages              *int     `json:"max_pages,omitempty" jsonschema:"Hard cap on the number of pages crawled (default 500)"`
 	Concurrency           *int     `json:"concurrency,omitempty" jsonschema:"Number of parallel fetch workers (default 4)"`
@@ -71,6 +73,10 @@ func (p Params) ToConfig() (config.Config, string, error) {
 	}
 
 	cfg := config.Default()
+	cfg.Preset = p.Preset
+	if err := preset.Resolve(&cfg); err != nil {
+		return config.Config{}, "", err
+	}
 	if p.Depth != nil {
 		cfg.Crawl.MaxDepth = *p.Depth
 	}
@@ -117,7 +123,9 @@ func (p Params) ToConfig() (config.Config, string, error) {
 	if p.FollowExternal != nil {
 		cfg.Crawl.FollowExternal = *p.FollowExternal
 	}
-	cfg.Analyzers.Enabled = p.Analyzers
+	if len(p.Analyzers) > 0 {
+		cfg.Analyzers.Enabled = p.Analyzers
+	}
 	if p.Specialized != nil {
 		cfg.Analyzers.Specialized = *p.Specialized
 	}

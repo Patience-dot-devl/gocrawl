@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Patience-dot-devl/gocrawl/internal/config"
+	"github.com/Patience-dot-devl/gocrawl/internal/preset"
 	"github.com/Patience-dot-devl/gocrawl/internal/sitemapgen"
 )
 
@@ -24,6 +25,8 @@ func newRenderCmd() *cobra.Command {
 			"(host/timestamp from `gocrawl history`), the word `latest`, or a bare host name\n" +
 			"(that site's newest saved crawl). Examples:\n\n" +
 			"  gocrawl render report.json\n" +
+			"  gocrawl render report.json --format audit -o audit.html\n" +
+			"  gocrawl render report.json --format pdf --preset geo -o geo.pdf\n" +
 			"  gocrawl render example.com/20260601T120000Z\n" +
 			"  gocrawl render latest",
 		Args: cobra.ExactArgs(1),
@@ -31,7 +34,8 @@ func newRenderCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringP("out", "o", "", "output file (default: stdout)")
-	f.StringP("format", "f", "html", "output format: json, csv, or html")
+	f.StringP("format", "f", "html", "output format: json, csv, html, audit (styled report), or pdf (styled report; needs Chrome/Chromium)")
+	f.StringP("preset", "p", "", "draw the audit/pdf report with this preset instead of the one the crawl ran under")
 	f.String("sitemap", "", "also write a standard sitemap.xml of the report's pages to this path")
 	f.String("store-dir", "", "store directory for resolving a crawl ID (default: ~/.gocrawl/crawls)")
 	return cmd
@@ -63,6 +67,15 @@ func runRender(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("writing sitemap.xml: %w", err)
 		}
 		fmt.Fprintf(os.Stderr, "Sitemap written to %s\n", sitemapPath)
+	}
+
+	if name, _ := f.GetString("preset"); name != "" {
+		p, err := preset.Lookup(name)
+		if err != nil {
+			return err
+		}
+		// Only the audit and PDF reports read the preset; other formats ignore it.
+		rep.Preset = p.Name
 	}
 
 	return writeReport(cfg, rep)

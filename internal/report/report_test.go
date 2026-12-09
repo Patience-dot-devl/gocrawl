@@ -49,6 +49,8 @@ func TestFor(t *testing.T) {
 		{"CSV", report.CSVReporter{}},
 		{"html", report.HTMLReporter{}},
 		{"HTML", report.HTMLReporter{}},
+		{"audit", report.AuditReporter{}},
+		{"pdf", report.PDFReporter{}},
 	}
 	for _, tc := range cases {
 		got := report.For(tc.format)

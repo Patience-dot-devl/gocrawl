@@ -11,6 +11,7 @@ import (
 	"github.com/Patience-dot-devl/gocrawl/internal/atomicfile"
 	"github.com/Patience-dot-devl/gocrawl/internal/config"
 	"github.com/Patience-dot-devl/gocrawl/internal/crawler"
+	"github.com/Patience-dot-devl/gocrawl/internal/preset"
 	"github.com/Patience-dot-devl/gocrawl/internal/report"
 	"github.com/Patience-dot-devl/gocrawl/internal/runner"
 	"github.com/Patience-dot-devl/gocrawl/internal/store"
@@ -31,7 +32,8 @@ func newCrawlCmd() *cobra.Command {
 	f.Duration("max-duration", 0, "budget for active crawl time (paused time excluded), e.g. 90m (0 = unlimited); on expiry the crawl stops early and still writes a partial report")
 	f.String("render", "", "rendering mode: raw or headless")
 	f.StringP("out", "o", "", "output file (default: stdout)")
-	f.StringP("format", "f", "", "output format: json, csv, or html")
+	f.StringP("format", "f", "", "output format: json, csv, html, audit (styled report), or pdf (styled report; needs Chrome/Chromium)")
+	f.StringP("preset", "p", "", "report preset: seo, geo, site-health, sea, or full (see `gocrawl presets`); picks the analyzers and shapes the audit/pdf report")
 	f.String("sitemap", "", "also write a standard sitemap.xml of crawled pages to this path")
 	f.String("list", "", "list mode: crawl only the URLs in this file (one per line, # for comments; - reads stdin) and follow no links")
 	f.Bool("from-sitemap", false, "list mode: crawl only the URLs in the site's sitemap and follow no links")
@@ -78,6 +80,14 @@ func runCrawl(cmd *cobra.Command, args []string) error {
 	seed := cfg.Seed
 	if len(args) == 1 {
 		seed = args[0]
+	}
+	// The preset goes on before the other flags, so an explicit --analyzers or
+	// --specialized=false still overrides it.
+	if cmd.Flags().Changed("preset") {
+		cfg.Preset, _ = cmd.Flags().GetString("preset")
+	}
+	if err := preset.Resolve(&cfg); err != nil {
+		return err
 	}
 	applyFlagOverrides(cmd, &cfg)
 	if path, _ := cmd.Flags().GetString("list"); path != "" {
@@ -309,13 +319,41 @@ func applyFlagOverrides(cmd *cobra.Command, cfg *config.Config) {
 func writeReport(cfg config.Config, rep *report.Report) error {
 	reporter := report.For(cfg.Output.Format)
 	if cfg.Output.Path == "" {
-		return reporter.Write(os.Stdout, rep)
+		if err := reporter.Write(os.Stdout, rep); err != nil {
+			return err
+		}
+	} else {
+		if err := atomicfile.Write(cfg.Output.Path, 0o644, func(w io.Writer) error {
+			return reporter.Write(w, rep)
+		}); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "Report written to %s\n", cfg.Output.Path)
 	}
-	if err := atomicfile.Write(cfg.Output.Path, 0o644, func(w io.Writer) error {
-		return reporter.Write(w, rep)
-	}); err != nil {
-		return err
+	if f := strings.ToLower(cfg.Output.Format); f == "audit" || f == "pdf" {
+		for _, line := range auditSummaryLines(rep) {
+			fmt.Fprintln(os.Stderr, line)
+		}
 	}
-	fmt.Fprintf(os.Stderr, "Report written to %s\n", cfg.Output.Path)
 	return nil
+}
+
+// auditSummaryLines is the audit's headline for stderr: the overall score and each section's.
+func auditSummaryLines(rep *report.Report) []string {
+	p := preset.Default()
+	if rep.Preset != "" {
+		if found, err := preset.Lookup(rep.Preset); err == nil {
+			p = found
+		}
+	}
+	a := report.BuildAudit(rep, p)
+	lines := []string{fmt.Sprintf("%s: score %d/100 (grade %s), %d errors, %d warnings", a.Title, a.Score, a.Grade, a.Errors, a.Warnings)}
+	for _, s := range a.Sections {
+		if s.Checked {
+			lines = append(lines, fmt.Sprintf("  %-36s %3d  %s", s.Title, s.Score, s.Grade))
+		} else {
+			lines = append(lines, fmt.Sprintf("  %-36s   -  not checked", s.Title))
+		}
+	}
+	return lines
 }

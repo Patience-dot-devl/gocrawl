@@ -1,13 +1,13 @@
 ---
 id: "mcp"
 title: "MCP server"
-scope: "Running gocrawl as an MCP server, registering it with clients, and the `crawl` / `list_analyzers` tool schemas."
+scope: "Running gocrawl as an MCP server, registering it with clients, and the `crawl` / `audit` / `list_presets` / `list_analyzers` tool schemas."
 topic: "reference"
 status: "current"
 superseded_by: []
-updated: 2026-12-03
-depends_on: ["analyzers.md", "configuration.md", "output.md", "install.md"]
-sources: ["../internal/mcpserver/server.go", "../cmd/gocrawl/mcp.go", "../internal/config/config.go"]
+updated: 2026-12-09
+depends_on: ["presets.md", "analyzers.md", "configuration.md", "output.md", "install.md"]
+sources: ["../internal/mcpserver/server.go", "../cmd/gocrawl/mcp.go", "../internal/mcpserver/audit.go", "../internal/config/config.go"]
 ---
 # MCP server guide
 
@@ -48,9 +48,16 @@ The `command` must be on the client's `PATH` (e.g. installed via
 `go install github.com/Patience-dot-devl/gocrawl/cmd/gocrawl@latest`), or use an absolute path
 to the built binary.
 
+**Claude Code plugin.** `/plugin install gocrawl --marketplace Patience-dot-devl/gocrawl`
+registers this server and also adds the `site-report` skill, which produces a styled report
+from a one-line prompt (see [Report presets](presets.md#one-prompt-reports-from-claude-code)).
+
+`gocrawl mcp --reports-dir <dir>` sets where the `audit` tool writes its files (default
+`~/.gocrawl/reports`).
+
 ## Tools
 
-The server exposes two tools.
+The server exposes four tools: `crawl`, `audit`, `list_presets` and `list_analyzers`.
 
 ### `crawl`
 
@@ -62,6 +69,7 @@ fields fall back to the built-in defaults:
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `url` | string | *(required)* | Seed URL (e.g. `https://example.com`). A bare host gets `https://` prepended. |
+| `preset` | string | *(none)* | [Report preset](presets.md): `seo`, `geo`, `site-health`, `sea`, or `full`. Selects that audit's analyzers and opt-in checks; `analyzers`, `specialized` and `security_audit`, when given, override it. |
 | `depth` | int | `0` | Maximum link hops from the seed (`0` = unlimited; the crawl is bounded by `max_pages`). |
 | `max_pages` | int | `500` | Hard cap on pages crawled — the primary bound on crawl size. |
 | `concurrency` | int | `4` | Parallel fetch workers. |
@@ -132,6 +140,54 @@ Trimmed example response:
 The response's `coverage` omits `tape` and `tape_off` (the per-page crawl tape, one character
 per page, which only the web UI uses); the other [coverage fields](output.md#coverage) are
 included.
+
+### `audit`
+
+Crawl with a [report preset](presets.md) and write the finished, styled report to files, for
+"make me an SEO report" requests. It returns file paths and a compact summary, not the full
+issue list, so a large crawl doesn't flood the agent's context.
+
+**Input** ([`AuditInput`](../internal/mcpserver/audit.go)): every `crawl` field above, with
+`preset` **required**, plus:
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `formats` | string[] | `["audit", "json"]` | Files to write: `audit` (styled self-contained HTML), `pdf` (the same report as a PDF; needs Chrome or Chromium where the server runs), `json` (the raw report, re-renderable with `gocrawl render`). |
+
+**Output** ([`AuditOutput`](../internal/mcpserver/audit.go)):
+
+```json
+{
+  "files": {
+    "audit": "/home/you/.gocrawl/reports/example.com/20261203T090000Z-seo.html",
+    "json": "/home/you/.gocrawl/reports/example.com/20261203T090000Z-seo.json"
+  },
+  "summary": {
+    "title": "SEO audit", "preset": "seo", "host": "example.com", "pages_crawled": 40,
+    "score": 86, "grade": "B", "errors": 6, "warnings": 238, "info": 186, "issue_types": 11,
+    "highlights": ["gocrawl crawled 40 pages of example.com on 3 December 2026.", "..."],
+    "priorities": [
+      { "code": "http-fetch-error", "analyzer": "links", "severity": "error",
+        "headline": "The page could not be fetched at all.", "pages": 6, "section": "links" }
+    ],
+    "sections": [
+      { "id": "on-page", "title": "On-page SEO", "score": 61, "grade": "D", "checked": true,
+        "errors": 0, "warnings": 97, "info": 120 }
+    ],
+    "partial_coverage": true
+  },
+  "warnings": []
+}
+```
+
+Files go to `<reports-dir>/<host>/<UTC timestamp>-<preset>.<ext>`; the file names are
+generated, so a caller can't make the server write anywhere else. If the PDF can't be printed
+(no browser), the other files are still written and `warnings` says why.
+
+### `list_presets`
+
+Lists the report presets with their title, description, opt-in modes and sections (each with
+its analyzers). Takes no input.
 
 ### `list_analyzers`
 

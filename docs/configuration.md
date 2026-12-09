@@ -5,8 +5,8 @@ scope: "Every option, flag, env var, and default; config layering; analyzer sele
 topic: "reference"
 status: "current"
 superseded_by: []
-updated: 2026-12-08
-depends_on: ["output.md", "analyzers.md", "web.md", "storage.md", "mcp.md"]
+updated: 2026-12-09
+depends_on: ["output.md", "presets.md", "analyzers.md", "web.md", "storage.md", "mcp.md"]
 sources: ["../internal/config/config.go", "../internal/crawler/types.go", "../internal/analyze/analyze.go", "../configs/example.yaml"]
 ---
 # Configuration reference
@@ -65,7 +65,8 @@ default** (the value used when you set nothing).
 | `crawl.strip_query` | `--strip-query` | bool | `false` | Ignore query strings (treat `?a=1` and `?a=2` as one URL). Skips the query-dependent analyzers — see below. |
 | `crawl.include` | `--include` | list of regex | *(none)* | Only crawl URLs matching at least one pattern. |
 | `crawl.exclude` | `--exclude` | list of regex | *(none)* | Skip URLs matching any pattern. |
-| `output.format` | `--format` / `-f` | string | `json` | `json`, `csv`, or `html`. |
+| `preset` | `--preset` / `-p` | string | *(empty)* | Report preset: `seo`, `geo`, `site-health`, `sea`, or `full`. Picks the analyzers (unless `analyzers.enabled` is set) and opt-in checks for that audit, and shapes the `audit` / `pdf` report. See [Report presets](presets.md). |
+| `output.format` | `--format` / `-f` | string | `json` | `json`, `csv`, `html`, `audit` (styled audit report), or `pdf` (the audit as a PDF; needs Chrome/Chromium). See [Report presets](presets.md). |
 | `output.path` | `--out` / `-o` | string | *(empty = stdout)* | File to write the report to. |
 | `output.save_html` | `--save-html` | string | *(none)* | Also save every crawled HTML page, gzipped with an index, to this directory for later analysis without recrawling. See [Saved HTML](output.md#saved-html). |
 | `output.sitemap_path` | `--sitemap` | string | *(none)* | Also write a standard `sitemap.xml` of crawled pages here. The HTML report always includes a [Site map tab](output.md#site-map). |
@@ -524,6 +525,11 @@ seed: "https://example.com"
 # Core Web Vitals; needs a Chromium-class browser on PATH).
 render: "raw"
 
+# Report preset: "seo", "geo" (AI search readiness), "site-health", "sea" or "full". A preset
+# picks the analyzers and opt-in checks for that audit (unless analyzers.enabled is set) and
+# shapes the "audit" and "pdf" reports. Empty runs every analyzer. List them: gocrawl presets
+preset: ""
+
 crawl:
   max_depth: 2          # link hops from the seed; 0 = unlimited (bounded by max_pages instead).
                         # 2 is a conservative starter, not the built-in default (which is 0).
@@ -597,7 +603,7 @@ crawl:
     - "\\.(?:png|jpe?g|gif|svg|webp|ico|css|js|pdf|zip)(?:\\?|$)"
 
 output:
-  format: "json"        # "json", "csv", or "html"
+  format: "json"        # "json", "csv", "html", "audit" (styled report) or "pdf" (needs Chromium)
   path: ""              # file to write to; empty = stdout
   sitemap_path: ""      # also write a standard sitemap.xml of the crawled pages here
   # An info finding that repeats identically across most of a host's pages is reported once
