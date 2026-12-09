@@ -2,9 +2,12 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -14,6 +17,7 @@ import (
 	"github.com/Patience-dot-devl/gocrawl/internal/analyze"
 	"github.com/Patience-dot-devl/gocrawl/internal/config"
 	"github.com/Patience-dot-devl/gocrawl/internal/crawler"
+	"github.com/Patience-dot-devl/gocrawl/internal/htmlarchive"
 )
 
 // reg builds the default registry. The fetcher is only used by analyzers at run time, not
@@ -455,7 +459,7 @@ func TestRunCheckExternal(t *testing.T) {
 
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/robots.txt", "/sitemap.xml", "/sitemap_index.xml":
+		case "/robots.txt", "/sitemap.xml", "/sitemap_index.xml", "/missing.png":
 			http.NotFound(w, r)
 		case "/", "/about":
 			w.Header().Set("Content-Type", "text/html")
@@ -553,4 +557,243 @@ func TestRunCheckExternalOffByDefault(t *testing.T) {
 // 127.0.0.1 would count as one site; under another host name one becomes external.
 func otherHost(u string) string {
 	return strings.Replace(u, "127.0.0.1", "localhost", 1)
+}
+
+// streamingAnalyzers are the analyzers that implement analyze.PageAnalyzer.
+var streamingAnalyzers = []string{"seo", "redirects", "images", "urls", "tracking", "utm", "aeo", "botwall",
+	"robots", "perf", "content", "duplicates", "amp", "pagination", "hreflang",
+	"links", "security", "landing", "datalayer", "consent", "sitemap", "geo",
+	"structured", "shopify", "wordpress"}
+
+// equivalenceRegistry turns on the opt-in passes whose findings come from facts recorded
+// during the crawl: the security audit (a meta referrer policy) and the external check (the
+// resources a page loads).
+func equivalenceRegistry(cfg config.Config) RegistryOptions {
+	return RegistryOptions{SecurityAudit: true, CheckExternal: true, IgnoreExternalTagging: cfg.Analyzers.IgnoreExternalTagging}
+}
+
+// equivalenceSite serves pages that trip each streaming analyzer: missing titles, images
+// without alt text, a broken image, a redirect, UTM-tagged links to a landing page, a GTM
+// snippet with a late consent default, a long URL, an article without an author, and a bot
+// challenge page.
+func equivalenceSite(t *testing.T) *httptest.Server {
+	t.Helper()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Strict-Transport-Security", "max-age=60")
+		switch r.URL.Path {
+		case "/robots.txt", "/sitemap.xml", "/sitemap_index.xml", "/missing.png":
+			http.NotFound(w, r)
+		case "/":
+			fmt.Fprint(w, `<html><head><title>Home of the equivalence test site</title>
+<link rel="amphtml" href="/amp"><link rel="next" href="/page2">
+<link rel="alternate" hreflang="en" href="/"><link rel="alternate" hreflang="de" href="/de">
+<meta name="referrer" content="strict-origin"><meta name="generator" content="WordPress 6.4.2">
+<script>Shopify.theme = {"name":"Dawn","id":123};</script>
+<script>(function(w,d,s,l,i){var u='https://www.googletagmanager.com/gtm.js?id='+i})(window,document,'script','dataLayer','GTM-ABC123');</script>
+<script>gtag('consent', 'default', {'ad_storage': 'granted'});</script></head>
+<body><h1>Home</h1><img src="/logo.png"><img src="/missing.png" alt="gone">
+<a href="/a">a</a> <a href="/old">old</a> <a href="/challenge">c</a>
+<a href="/amp">amp</a> <a href="/page2">2</a> <a href="/de">de</a> <a href="/d1">d1</a> <a href="/d2">d2</a>
+<a href="/products/tee">tee</a> <a href="/products/tee-red">red</a> <a href="/blog?p=12">post</a>
+<a href="/a?utm_source=news&utm_medium=email&utm_campaign=crawler+audit">tagged</a>
+<a href="/a-very-long-url-path-segment-that-goes-on/and-on/and_has_Underscores_And_CAPS?x=1&y=2&z=3">long</a>
+</body></html>`)
+		case "/a":
+			fmt.Fprint(w, `<html><head></head><body><p>No title here.</p><img src="/x.jpg" alt=""></body></html>`)
+		case "/old":
+			http.Redirect(w, r, "/b", http.StatusMovedPermanently)
+		case "/b":
+			fmt.Fprint(w, `<html><head><title>`+strings.Repeat("A very long page title ", 6)+`</title></head><body><h1>B</h1><h1>Second H1</h1>
+<article><h2>How does the crawler work?</h2><p>It fetches pages.</p><h2>What does it check?</h2><p>SEO.</p><h2>Why use it?</h2><p>Audits.</p></article></body></html>`)
+		case "/amp":
+			fmt.Fprint(w, `<html amp><head><title>AMP version of home</title></head><body>amp</body></html>`)
+		case "/products/tee":
+			fmt.Fprint(w, `<html><head><title>Tee in the equivalence test shop</title>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Tee"}</script></head>
+<body><h1>Tee</h1><form><span>$10.00</span><button>Add to cart</button></form></body></html>`)
+		case "/products/tee-red":
+			fmt.Fprint(w, `<html><head><title>Red tee in the equivalence test shop</title><link rel="canonical" href="/products/tee"></head>
+<body><h1>Red tee</h1><form><span>$10.00</span><button>Add to cart</button></form></body></html>`)
+		case "/de":
+			fmt.Fprint(w, `<html><head><title>Deutsche Startseite der Testseite</title><link rel="alternate" hreflang="de" href="/de"></head><body><h1>De</h1></body></html>`)
+		case "/d1", "/d2":
+			fmt.Fprint(w, `<html><head><title>Duplicate page of the test site</title></head><body><h1>Same</h1><p>Identical body text on two pages.</p></body></html>`)
+		case "/challenge":
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, `<html><head><title>Just a moment...</title></head><body>Checking your browser before accessing. cf-chl-bypass</body></html>`)
+		default:
+			fmt.Fprint(w, `<html><head><title>Leaf page of the test site</title></head><body><h1>Leaf</h1></body></html>`)
+		}
+	}))
+	t.Cleanup(ts.Close)
+	return ts
+}
+
+// TestRunStreamingMatchesBatchAnalysis crawls the same site twice with the streaming analyzers
+// selected: once through Run, which analyzes each page during the crawl and drops its body and
+// DOM, and once as a plain crawl analyzed afterwards with analyze.Run over pages that still
+// have them. The issues must be identical, so no streaming analyzer depends on a DOM after its
+// per-page pass.
+func TestRunStreamingMatchesBatchAnalysis(t *testing.T) {
+	site := equivalenceSite(t)
+	cfg := config.Default()
+	cfg.Crawl.Concurrency = 1 // a fixed crawl order, so both runs list pages identically
+	cfg.Analyzers.Enabled = streamingAnalyzers
+	cfg.Analyzers.SecurityAudit = true
+	cfg.Analyzers.CheckExternal = true
+	cfg.Output.PerPageInfo = true
+
+	rep, err := Run(context.Background(), cfg, site.URL)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	opts, err := cfg.ToOptions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := crawler.New(opts, crawler.NewHTTPFetcher(opts)).Crawl(context.Background(), site.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := BuildRegistry(crawler.NewHTTPFetcher(opts), equivalenceRegistry(cfg))
+	analyzers, _ := planAnalyzers(reg, cfg.Analyzers, cfg.Crawl.StripQuery)
+	if !analyze.NewPipeline(analyzers).Streams() {
+		t.Fatalf("not every analyzer in %v streams", streamingAnalyzers)
+	}
+	batch := analyze.Run(context.Background(), analyzers, result)
+
+	// The two crawls measure response times separately, so perf's response-time findings can
+	// differ between them; TestStreamingMatchesBatchOnOneCrawl compares those exactly.
+	got, _ := json.Marshal(withoutTimings(rep.Issues))
+	want, _ := json.Marshal(withoutTimings(batch))
+	if string(got) != string(want) {
+		t.Errorf("streaming issues differ from batch analysis\n got  %s\n want %s", got, want)
+	}
+	reported := map[string]bool{}
+	for _, is := range batch {
+		reported[is.Analyzer] = true
+	}
+	for _, name := range streamingAnalyzers {
+		if !reported[name] {
+			t.Errorf("the fixture trips no %s finding, so this test proves nothing for it", name)
+		}
+	}
+	// Findings that exist only if facts recorded during the crawl reached Finish.
+	codes := map[string]bool{}
+	for _, is := range batch {
+		codes[is.Code] = true
+	}
+	for _, code := range []string{"resource-broken", "landing-missing-title", "consent-mode-after-tags", "geo-missing-author", "security-hsts-no-subdomains",
+		"structured-opportunity", "structured-missing-recommended", "shopify-detected", "shopify-template-schema-gap", "wp-detected", "wp-ugly-permalink"} {
+		if !codes[code] {
+			t.Errorf("the fixture trips no %s finding", code)
+		}
+	}
+	if codes["security-missing-referrer-policy"] {
+		t.Error("security-missing-referrer-policy reported, but the home page sets a meta referrer policy")
+	}
+}
+
+// withoutTimings drops the findings that depend on measured response times, which differ
+// between two crawls of the same site: perf-response-time carries the time, and is only
+// emitted when it is above zero, which a coarse clock (Windows) often does not measure for a
+// local test server.
+func withoutTimings(issues []analyze.Issue) []analyze.Issue {
+	out := make([]analyze.Issue, 0, len(issues))
+	for _, is := range issues {
+		if is.Code == "perf-response-time" {
+			continue
+		}
+		out = append(out, is)
+	}
+	return out
+}
+
+// TestStreamingMatchesBatchOnOneCrawl analyzes one crawl result both ways: batch, with bodies,
+// and streamed, page by page through the pipeline with every body and DOM dropped before
+// Finish, as runner.Run does. Without a second crawl, even measured timings must match.
+func TestStreamingMatchesBatchOnOneCrawl(t *testing.T) {
+	site := equivalenceSite(t)
+	cfg := config.Default()
+	cfg.Crawl.Concurrency = 1
+	cfg.Analyzers.Enabled = streamingAnalyzers
+	opts, err := cfg.ToOptions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := crawler.New(opts, crawler.NewHTTPFetcher(opts)).Crawl(context.Background(), site.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := BuildRegistry(crawler.NewHTTPFetcher(opts), equivalenceRegistry(cfg))
+	analyzers, _ := planAnalyzers(reg, cfg.Analyzers, cfg.Crawl.StripQuery)
+
+	batch := analyze.Run(context.Background(), analyzers, result)
+	pipeline := analyze.NewPipeline(analyzers)
+	for _, p := range result.Pages {
+		pipeline.OnPage(context.Background(), p)
+	}
+	result.ReleaseBodies()
+	streamed := pipeline.Finish(context.Background(), result)
+
+	got, _ := json.Marshal(streamed)
+	want, _ := json.Marshal(batch)
+	if string(got) != string(want) {
+		t.Errorf("streamed issues differ from batch analysis of the same crawl\n got  %s\n want %s", got, want)
+	}
+}
+
+// TestRunSavesHTML crawls a small site with --save-html, running every analyzer, so the crawl
+// drops each page's body right after the per-page hook. The archive must still hold every HTML
+// page in full, and a second crawl into the same directory must be refused.
+func TestRunSavesHTML(t *testing.T) {
+	pages := map[string]string{
+		"/":  `<html><head><title>Home</title></head><body><a href="/a">a</a> <a href="/b">b</a></body></html>`,
+		"/a": `<html><head><title>Page A</title></head><body><a href="/">home</a></body></html>`,
+		"/b": `<html><head><title>Page B</title></head><body><a href="/">home</a></body></html>`,
+	}
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := pages[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, body)
+	}))
+	defer site.Close()
+
+	dir := filepath.Join(t.TempDir(), "html")
+	cfg := config.Default()
+	cfg.Output.SaveHTML = dir
+	rep, err := Run(context.Background(), cfg, site.URL+"/")
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if !slices.Contains(rep.Notes, fmt.Sprintf("HTML of 3 pages saved to %s", dir)) {
+		t.Errorf("notes = %q, want the archive note", rep.Notes)
+	}
+	entries, err := htmlarchive.ReadEntries(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != len(pages) {
+		t.Fatalf("archive holds %d pages, want %d: %+v", len(entries), len(pages), entries)
+	}
+	for _, e := range entries {
+		body, err := htmlarchive.ReadHTML(dir, e.File)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := strings.TrimPrefix(e.FinalURL, site.URL)
+		if want := pages[path]; string(body) != want {
+			t.Errorf("%s: archived %q, want %q", path, body, want)
+		}
+	}
+
+	if _, err := Run(context.Background(), cfg, site.URL+"/"); err == nil || !strings.Contains(err.Error(), "already holds") {
+		t.Errorf("second crawl into the same directory: err = %v, want a refusal", err)
+	}
 }

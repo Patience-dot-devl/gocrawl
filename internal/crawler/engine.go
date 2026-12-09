@@ -245,6 +245,10 @@ func (e *Engine) Crawl(ctx context.Context, seed string) (*Result, error) {
 		page.Depth = t.depth
 		page.Referrer = t.referrer
 		page.Links = e.extractLinks(page)
+		if page.Doc != nil {
+			page.HTML = true
+			page.Title = strings.TrimSpace(page.Doc.Find("title").First().Text())
+		}
 
 		var finalNorm string
 		if page.FinalURL != "" {
@@ -283,6 +287,16 @@ func (e *Engine) Crawl(ctx context.Context, seed string) (*Result, error) {
 			})
 		}
 		mu.Unlock()
+
+		// The per-page hook runs here, in this worker, once the page is recorded: nothing else
+		// reads the page until the crawl ends, so the hook may use its body and DOM, and the
+		// engine may then drop them.
+		if e.opts.OnPage != nil {
+			e.opts.OnPage(ctx, page)
+		}
+		if e.opts.DropBodies {
+			page.Body, page.RawBody, page.Doc = nil, nil, nil
+		}
 
 		if len(e.opts.URLs) > 0 {
 			return // list mode: fetch only the listed URLs, follow nothing
@@ -444,6 +458,14 @@ func (e *Engine) SetSeed(seed string) (string, error) {
 // list for --from-sitemap. It must not be called while a crawl is running.
 func (e *Engine) SetURLs(urls []string) {
 	e.opts.URLs = urls
+}
+
+// SetPageHook installs the per-page hook (Options.OnPage) and whether to drop each page's body
+// and DOM after it (Options.DropBodies) for the next crawl. runner.Run calls it once the
+// analyzers are chosen. It must not be called while a crawl is running.
+func (e *Engine) SetPageHook(hook func(ctx context.Context, p *Page), dropBodies bool) {
+	e.opts.OnPage = hook
+	e.opts.DropBodies = dropBodies
 }
 
 // InScope reports whether rawURL falls inside the crawl scope: the same scheme, host,

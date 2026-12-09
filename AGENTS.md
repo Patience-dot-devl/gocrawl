@@ -58,9 +58,10 @@ seed URL + config
         └─► crawler.Engine.Crawl()               (internal/crawler)
               • concurrent fetch within scope, robots.txt (+ per-host Crawl-delay) + rate limiting,
                 redirect capture, link extraction
+              • per-page hook: streaming analyzers' AnalyzePage, then (if all stream) drop body + DOM
               └─► crawler.Result (pages, redirects, robots, URL index)
-                    └─► analyze.Run(analyzers, result)   (internal/analyze + .../<name>)
-                          • each Analyzer emits []Issue
+                    └─► analyze.Pipeline.Finish(result)  (internal/analyze + .../<name>)
+                          • streaming analyzers' Finish; the others' Analyze; each emits []Issue
                           └─► report.Build(result, issues) ──► Report  (internal/report)
                                 └─► JSON / CSV / HTML (file, stdout, MCP response, or web API response)
 ```
@@ -89,6 +90,7 @@ analyzers, and hands everything to the report builder.
 | `internal/redirectcheck` | Verifies a redirect-rule CSV export against a live site and its `sitemap.xml`; backs `check-redirects` (see `docs/redirect-check.md`). |
 | `internal/repocheck` | Test-only package: checks that docs, `AGENTS.md`, and the code agree (analyzer sections, package map, CLI commands, relative links, docs frontmatter and index). |
 | `internal/jsonopts` | The `encoding/json/v2` decode options: strict v2 defaults for gocrawl's own data, and `Crawled` (v1-style leniency) for JSON taken from crawled pages. |
+| `internal/htmlarchive` | Opt-in `--save-html`: saves each crawled HTML page (gzipped, with a JSONL index and a manifest) from the per-page hook, before the crawl drops it. |
 | `internal/atomicfile` | Atomic file writes (temp file + rename) so a failed overwrite never corrupts a previous artifact. |
 | `internal/report` | Builds the `Report` and serializes it (JSON, CSV, HTML, and the styled `audit` HTML / `pdf` report); issue explanations and the audit's grouping and scoring live here. |
 | `internal/preset` | Report presets (`seo`, `geo`, `site-health`, `sea`, `full`): the analyzers and opt-in modes each audit runs, and the sections the audit report groups and scores findings in. `Resolve` applies a config's preset before explicit flags. |
@@ -111,6 +113,46 @@ type Analyzer interface {
 The `Registry` holds analyzers in **registration order** (set in `runner.BuildRegistry`,
 `internal/runner/runner.go`) and `Select(enabled, disabled)` decides which run for a given
 crawl. For per-page checks, use `analyze.EachPage(result, fn)`.
+
+### Streaming analyzers (`analyze.PageAnalyzer`)
+
+A check that also implements the two-phase `analyze.PageAnalyzer` runs **during** the crawl:
+
+```go
+type PageAnalyzer interface {
+    Analyzer
+    AnalyzePage(ctx context.Context, p *crawler.Page) (issues []Issue, facts any)
+    Finish(ctx context.Context, result *crawler.Result, facts Facts) []Issue
+}
+```
+
+- `AnalyzePage` runs once per page, in the crawl worker that fetched it, while its `Body`,
+  `RawBody` and `Doc` are in memory, concurrently with other pages. It sees only that page: it
+  must not look up other pages, since the crawl is still running. It returns the page's issues
+  and a small facts value for `Finish` (nil if none) and keeps no reference to the page.
+- `Finish` runs once after the crawl with every page's metadata and links (`IsHTML()`, `Title`,
+  status, redirects, `Links`) and the facts per page, but no bodies or DOMs. Cross-page checks
+  go here.
+- `Analyze` delegates to `analyze.RunPages(ctx, a, result)`, so both paths give the same issues.
+  Add `var _ analyze.PageAnalyzer = Analyzer{}` to keep the build honest.
+
+`runner.Run` builds an `analyze.Pipeline` from the selected analyzers and installs its `OnPage`
+as the crawl's per-page hook. When **every** selected analyzer streams, the crawl drops each
+page's body and DOM right after the hook (`crawler.Options.DropBodies`); one non-streaming
+analyzer keeps them all. Issues come out in registry order, then crawl order, as before.
+Every registered analyzer streams, so a crawl drops page bodies unless a plain `Analyzer` is
+added. A cross-page check keeps what it needs per page as facts (word counts, content hashes,
+hreflang clusters, `amphtml` and `next`/`prev` hrefs, canonical URLs, the resources a page
+loads, consent, landing-page and CMS signals) and does its lookups in `Finish`. A check whose
+per-page findings followed site-wide ones (`amp`, `pagination`, `landing`, `geo`, `shopify`,
+`wordpress`) keeps them as facts and emits everything from `Finish` in crawl order; one that
+added to a crawl-wide accumulator (`structured`) records its additions per page and replays
+them in crawl order. Stage 2 moves this data into a per-crawl database (design:
+`docs/superpowers/specs/`, streaming analysis and a
+crawl database). `runner.TestRunStreamingMatchesBatchAnalysis` checks every streaming analyzer
+gives the same issues streamed, with bodies dropped, as analyzed after the crawl (and
+`TestStreamingMatchesBatchOnOneCrawl` byte for byte on one crawl); add a new one to
+`streamingAnalyzers` there and make its fixture trip it.
 
 `Issue` carries `Analyzer`, `URL`, `Severity` (`info` / `warning` / `error`), a stable
 `Code` string, a human `Message`, and optional `Data`. Keep `Code` values stable — they are
@@ -162,7 +204,8 @@ default.
 ## Adding an analyzer
 
 1. Create a package under `internal/analyze/<yourcheck>/`.
-2. Implement the `Analyzer` interface (use `analyze.EachPage` for per-page checks).
+2. Implement `analyze.PageAnalyzer` (above), so the check streams. Plain `Analyzer` still works,
+   but keeps every page's body and DOM in memory until the crawl ends.
 3. Register it in `runner.BuildRegistry`.
 4. Add a unit test with an HTML fixture under `testdata/`.
 
@@ -201,7 +244,9 @@ make run      # build + crawl https://example.com --depth 1
 CI (`.github/workflows/ci.yml`) runs `go mod verify`, `go vet`, `go build`,
 `go test -race`, and golangci-lint on every push/PR to `main`; `make check` runs the same
 steps locally, plus a `gofmt` check. CI also lints and builds `web/` and builds the Docker
-image, and runs the Go tests on Windows and macOS, which `make check` does not. golangci-lint enables `errcheck`, `govet`,
+image, and runs the Go tests on Windows and macOS, which `make check` does not. The headless-browser
+tests skip on a machine without a working Chromium, but the Linux CI job lifts Ubuntu's AppArmor
+user-namespace restriction so Chrome's sandbox starts, and fails if they skip. golangci-lint enables `errcheck`, `govet`,
 `ineffassign`, `staticcheck`, `unused`, `misspell` (errcheck is relaxed in `_test.go` files).
 
 ## Conventions

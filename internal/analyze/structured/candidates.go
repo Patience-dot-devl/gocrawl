@@ -68,7 +68,7 @@ var videoHostRe = regexp.MustCompile(`(?i)youtube(-nocookie)?\.com|vimeo\.com`)
 // as one site-wide finding. The product, article and video checks depend on page content and
 // stay per page. Every check that fires also records an absent opportunity in opp; the article
 // family is recorded as Article.
-func candidateIssues(p *crawler.Page, g schemaorg.Graph, roll *rollup, opp *opportunities) []analyze.Issue {
+func candidateIssues(p *crawler.Page, g schemaorg.Graph, roll *rollRecorder, opp *oppRecorder) []analyze.Issue {
 	doc := p.Doc
 	var issues []analyze.Issue
 	add := func(code, msg string, data map[string]any) {

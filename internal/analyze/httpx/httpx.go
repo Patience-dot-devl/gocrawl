@@ -26,8 +26,22 @@ func (Analyzer) Description() string {
 	return "HTTP status codes, redirect chains/loops, slow responses, mixed content"
 }
 
-func (a Analyzer) Analyze(_ context.Context, result *crawler.Result) []analyze.Issue {
-	return analyze.EachPage(result, a.analyzePage)
+// Analyzer streams: runner.Run analyzes each page as it is fetched.
+var _ analyze.PageAnalyzer = Analyzer{}
+
+// Analyze runs the analyzer without streaming; runner.Run streams it through AnalyzePage.
+func (a Analyzer) Analyze(ctx context.Context, result *crawler.Result) []analyze.Issue {
+	return analyze.RunPages(ctx, a, result)
+}
+
+// AnalyzePage implements analyze.PageAnalyzer: every check here looks at one page on its own.
+func (a Analyzer) AnalyzePage(_ context.Context, p *crawler.Page) ([]analyze.Issue, any) {
+	return a.analyzePage(p), nil
+}
+
+// Finish implements analyze.PageAnalyzer. There are no cross-page checks.
+func (Analyzer) Finish(context.Context, *crawler.Result, analyze.Facts) []analyze.Issue {
+	return nil
 }
 
 func (a Analyzer) analyzePage(p *crawler.Page) []analyze.Issue {

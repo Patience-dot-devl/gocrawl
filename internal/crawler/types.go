@@ -138,10 +138,16 @@ type Page struct {
 	// sitemap) that a downstream analyzer would otherwise expect to find, so treat findings
 	// like "missing title" or "invalid sitemap" on a truncated page with that in mind.
 	Truncated bool `json:"truncated,omitempty"`
+	// HTML records that the body parsed as an HTML document, and Title is its <title>, both
+	// set by the engine when the page is recorded. They outlive Doc, which the engine drops
+	// right after the per-page hook when Options.DropBodies is set.
+	HTML  bool   `json:"-"`
+	Title string `json:"-"`
 }
 
-// IsHTML reports whether the page body was parsed as an HTML document.
-func (p *Page) IsHTML() bool { return p.Doc != nil }
+// IsHTML reports whether the page body was parsed as an HTML document. It stays true after
+// the body and DOM are dropped.
+func (p *Page) IsHTML() bool { return p.HTML || p.Doc != nil }
 
 // ReleaseBodies drops every page's Body, RawBody, and parsed Doc, freeing the memory they
 // hold. Call this once analysis and report-building have both finished reading pages —
@@ -360,6 +366,13 @@ type Options struct {
 	// MaxPages checks a discovered link would. Links are still extracted from each page, so
 	// link analyzers see them; they are just not queued.
 	URLs []string
+	// OnPage, when set, is called once for every recorded page, from the crawl worker that
+	// fetched it, while its Body, RawBody and Doc are still in memory. Calls for different
+	// pages run concurrently. runner.Run uses it to run per-page analysis during the crawl.
+	OnPage func(ctx context.Context, p *Page)
+	// DropBodies drops each page's Body, RawBody and Doc right after OnPage, so a crawl holds
+	// only page metadata and links. Set it only when nothing reads bodies after the crawl.
+	DropBodies bool
 	// StripQuery drops the query string when normalizing URLs, so URLs that differ only by
 	// their query collapse to one and are crawled once.
 	StripQuery   bool

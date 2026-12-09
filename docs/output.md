@@ -5,9 +5,9 @@ scope: "The JSON, CSV, and HTML report formats — `Report`, `Summary`, `Issue` 
 topic: "reference"
 status: "current"
 superseded_by: []
-updated: 2026-11-18
+updated: 2026-12-09
 depends_on: ["mcp.md", "analyzers.md", "storage.md", "configuration.md", "presets.md"]
-sources: ["../internal/report/report.go", "../internal/sitemapgen", "../internal/analyze/analyze.go", "../internal/crawler/types.go"]
+sources: ["../internal/report/report.go", "../internal/sitemapgen", "../internal/analyze/analyze.go", "../internal/crawler/types.go", "../internal/htmlarchive/htmlarchive.go"]
 ---
 # Output / report reference
 
@@ -318,6 +318,29 @@ releases them from memory (`Result.ReleaseBodies`) once the report is built, so 
 doesn't hold every page's body and parsed DOM for the rest of the process's life — this
 matters most for the MCP server, which stays running across many crawls. A caller driving
 `crawler.Engine.Crawl` directly still gets the full `Result` with bodies intact.
+
+To keep the HTML, save it alongside the report (below).
+
+## Saved HTML
+
+`gocrawl crawl --save-html DIR` (`output.save_html`) also saves the HTML of every crawled
+page to `DIR` as the crawl runs, before the crawl drops it, so it can be read or analyzed
+again later without recrawling. It is CLI-only (not in the MCP server or web API) and off by
+default. The directory is created if needed and must not already hold another crawl's HTML.
+
+| Path | What it holds |
+| --- | --- |
+| `index.jsonl` | One JSON object per saved page, in fetch order, appended as the crawl runs (so a killed crawl still leaves a readable index): `file`, `raw_file`, `requested_url`, `final_url`, `status_code`, `content_type`, `header`, `fetched_at`, `bytes` (uncompressed size), `truncated` (the body size limit cut it short). |
+| `pages/N.html.gz` | The page's HTML as the analyzers saw it: rendered, under `--render headless`. |
+| `pages/N.raw.html.gz` | Under `--render headless` only: the HTML as served, before JavaScript ran. |
+| `manifest.json` | The seed, render mode, start and finish times, page count, and `error` if saving stopped early (for example, a full disk); written when the crawl ends. |
+
+Only HTML pages are saved. Cookie values in `Set-Cookie` headers are replaced with `redacted`
+(names and attributes are kept), since they are often session identifiers. The rest of the
+page is saved as served, so treat an archive of someone else's site as you would the site's
+content: it may hold personal data. The report's notes say how many pages were saved, and
+where. The format is read by [`internal/htmlarchive`](../internal/htmlarchive/htmlarchive.go)
+(`ReadEntries`, `ReadHTML`).
 
 ## See also
 

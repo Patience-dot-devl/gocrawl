@@ -128,8 +128,42 @@ type site struct {
 	anyHreflang    bool            // any <link rel="alternate" hreflang> seen across the crawl
 }
 
+var _ analyze.PageAnalyzer = Analyzer{}
+
 func (a Analyzer) Analyze(ctx context.Context, result *crawler.Result) []analyze.Issue {
-	s := detect(result)
+	return analyze.RunPages(ctx, a, result)
+}
+
+// pageSignals is what one HTML 200 page says about the install. Whether the site runs
+// WordPress is only known after the crawl, and every finding waits on it, so AnalyzePage keeps
+// the page's signals and per-page findings, and Finish reports them if it does.
+type pageSignals struct {
+	wordpress      bool   // a WordPress generator tag, header, or wp-content/wp-includes/wp-json reference
+	version        string // from the generator tag
+	plugins        []string
+	emoji          bool
+	jqueryMigrate  bool
+	defaultTagline bool
+	seoPlugins     []string
+	i18nPlugins    []string
+	hreflang       bool
+	issues         []analyze.Issue // perPage's findings
+}
+
+// AnalyzePage records the page's WordPress signals; all issues come from Finish.
+func (a Analyzer) AnalyzePage(_ context.Context, p *crawler.Page) ([]analyze.Issue, any) {
+	if !p.IsHTML() || p.StatusCode != 200 || p.Doc == nil {
+		return nil, nil
+	}
+	sig := readSignals(p)
+	sig.issues = perPage(p)
+	return nil, sig
+}
+
+// Finish detects WordPress from every page's signals and, on a WordPress site, reports the
+// install, each page's findings in crawl order, and the opt-in probes.
+func (a Analyzer) Finish(ctx context.Context, result *crawler.Result, facts analyze.Facts) []analyze.Issue {
+	s := detect(result, facts)
 	if !s.detected {
 		return nil // not WordPress: stay silent
 	}
@@ -194,7 +228,11 @@ func (a Analyzer) Analyze(ctx context.Context, result *crawler.Result) []analyze
 	}
 
 	// Per-page checks: ugly permalinks and indexable low-value pages vary URL by URL.
-	issues = append(issues, analyze.EachPage(result, perPage)...)
+	for _, p := range result.Pages {
+		if sig, ok := facts[p].(*pageSignals); ok {
+			issues = append(issues, sig.issues...)
+		}
+	}
 
 	if a.probe && base != "" {
 		issues = append(issues, a.securityProbes(ctx, base)...)
@@ -202,52 +240,67 @@ func (a Analyzer) Analyze(ctx context.Context, result *crawler.Result) []analyze
 	return issues
 }
 
-// detect scans every crawled HTML page for WordPress fingerprints and aggregates what it finds.
-func detect(result *crawler.Result) site {
+// readSignals reads one HTML page's WordPress fingerprints from its headers, DOM and body.
+func readSignals(p *crawler.Page) *pageSignals {
+	sig := &pageSignals{}
+	assets := assetURLs(p.Doc)
+	body := strings.ToLower(string(p.Body))
+
+	if gen := generator(p.Doc); strings.HasPrefix(strings.ToLower(gen), "wordpress") {
+		sig.wordpress = true
+		sig.version = strings.TrimSpace(gen[len("WordPress"):])
+	}
+	if headerSignals(p) || strings.Contains(assets, "/wp-content/") || strings.Contains(assets, "/wp-includes/") || strings.Contains(body, "/wp-json/") {
+		sig.wordpress = true
+	}
+	for _, m := range pluginRe.FindAllStringSubmatch(assets, -1) {
+		sig.plugins = append(sig.plugins, m[1])
+	}
+	sig.emoji = strings.Contains(assets, "wp-emoji-release") || strings.Contains(body, "_wpemojisettings")
+	sig.jqueryMigrate = strings.Contains(assets, "jquery-migrate")
+	sig.defaultTagline = strings.Contains(body, "just another wordpress site")
+	for _, sp := range seoPlugins {
+		if strings.Contains(body, sp.signal) {
+			sig.seoPlugins = append(sig.seoPlugins, sp.name)
+		}
+	}
+	signals := strings.ToLower(assets) + "\n" + body
+	for _, ip := range i18nPlugins {
+		if strings.Contains(signals, ip.signal) {
+			sig.i18nPlugins = append(sig.i18nPlugins, ip.name)
+		}
+	}
+	sig.hreflang = hasHreflang(p.Doc)
+	return sig
+}
+
+// detect aggregates the WordPress fingerprints AnalyzePage read from every HTML 200 page.
+func detect(result *crawler.Result, facts analyze.Facts) site {
 	s := site{plugins: map[string]bool{}, seoPlugins: map[string]bool{}, i18nPlugins: map[string]bool{}}
 	for _, p := range result.Pages {
-		if !p.IsHTML() || p.StatusCode != 200 {
+		sig, ok := facts[p].(*pageSignals)
+		if !ok {
 			continue
 		}
-		assets := assetURLs(p.Doc)
-		body := strings.ToLower(string(p.Body))
-
-		if gen := generator(p.Doc); strings.HasPrefix(strings.ToLower(gen), "wordpress") {
-			s.detected = true
-			if v := strings.TrimSpace(gen[len("WordPress"):]); v != "" && s.version == "" {
-				s.version = v
-			}
-		}
-		if headerSignals(p) || strings.Contains(assets, "/wp-content/") || strings.Contains(assets, "/wp-includes/") || strings.Contains(body, "/wp-json/") {
+		if sig.wordpress {
 			s.detected = true
 		}
-
-		for _, m := range pluginRe.FindAllStringSubmatch(assets, -1) {
-			s.plugins[m[1]] = true
+		if sig.version != "" && s.version == "" {
+			s.version = sig.version
 		}
-		if strings.Contains(assets, "wp-emoji-release") || strings.Contains(body, "_wpemojisettings") {
-			s.emoji = true
+		for _, name := range sig.plugins {
+			s.plugins[name] = true
 		}
-		if strings.Contains(assets, "jquery-migrate") {
-			s.jqueryMigrate = true
+		s.emoji = s.emoji || sig.emoji
+		s.jqueryMigrate = s.jqueryMigrate || sig.jqueryMigrate
+		s.defaultTagline = s.defaultTagline || sig.defaultTagline
+		for _, name := range sig.seoPlugins {
+			s.seoPlugins[name] = true
 		}
-		if strings.Contains(body, "just another wordpress site") {
-			s.defaultTagline = true
+		for _, name := range sig.i18nPlugins {
+			s.i18nPlugins[name] = true
 		}
-		for _, sp := range seoPlugins {
-			if strings.Contains(body, sp.signal) {
-				s.seoPlugins[sp.name] = true
-			}
-		}
-		signals := strings.ToLower(assets) + "\n" + body
-		for _, ip := range i18nPlugins {
-			if strings.Contains(signals, ip.signal) {
-				s.i18nPlugins[ip.name] = true
-			}
-		}
-		if hasHreflang(p.Doc) {
-			s.anyHreflang = true
-		}
+		s.anyHreflang = s.anyHreflang || sig.hreflang
 	}
 	return s
 }
@@ -259,9 +312,6 @@ func detect(result *crawler.Result) site {
 // indexable — a noindex tag or a canonical pointing elsewhere already handles it, so there is
 // nothing to flag.
 func perPage(p *crawler.Page) []analyze.Issue {
-	if !p.IsHTML() || p.StatusCode != 200 {
-		return nil
-	}
 	u, err := url.Parse(p.FinalURL)
 	if err != nil {
 		return nil

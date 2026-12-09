@@ -28,6 +28,23 @@ All notable changes to `gocrawl` are documented here. The format is based on
   skill that turns one prompt into a finished SEO, GEO, site-health or SEA report as an artifact
   or PDF. If gocrawl isn't installed, the skill installs it. It runs everything through gocrawl
   and never writes a crawler of its own.
+- `gocrawl crawl --save-html DIR` (`output.save_html`) saves the HTML of every crawled page,
+  gzipped with a JSONL index and a manifest, while the crawl runs, so it can be read or
+  analyzed again later without recrawling. Cookie values in saved `Set-Cookie` headers are
+  redacted. See [`docs/output.md`](docs/output.md#saved-html).
+
+### Changed
+
+- `docs/mcp.md` no longer claims the MCP `crawl` tool falls back to raw fetching for
+  `render: "headless"`: it renders headlessly, needs a Chromium-class browser on the server's
+  machine, and refuses Basic Auth, cookies and custom headers in that mode.
+
+- Analyzers can now run while the crawl runs: each page is analyzed as soon as it is fetched,
+  and when every selected analyzer works this way the page's HTML and parsed DOM are dropped
+  right away instead of being held until the crawl ends. Every analyzer works this way now, so
+  a default crawl uses far less memory: a 20,000-page crawl peaked at 630 MB instead of
+  1,948 MB, and finished in 14.2 s instead of 15.7 s, with identical findings. Findings and
+  their order are unchanged.
 
 ## [1.0.0-beta.3] - 2026-11-26
 

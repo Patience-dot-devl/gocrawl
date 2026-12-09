@@ -27,7 +27,7 @@ var conflictFields = []string{"name", "sku", "offers.price", "offers.priceCurren
 // declared by two sources, duplicate declarations that disagree on a key value, and @id
 // references pointing at nodes that are not on the page. Blank URL values are theme settings left
 // unfilled, repeated on every page, so they feed roll and surface as one site-wide finding.
-func integrityIssues(p *crawler.Page, g schemaorg.Graph, roll *rollup) []analyze.Issue {
+func integrityIssues(p *crawler.Page, g schemaorg.Graph, roll *rollRecorder) []analyze.Issue {
 	emptyURLs(p, g, roll)
 	var issues []analyze.Issue
 	issues = append(issues, duplicateIssues(p, g)...)
@@ -198,7 +198,7 @@ var urlProperties = []string{"url", "image", "logo", "thumbnailUrl", "contentUrl
 // Product is counted as a Brand and never again through the Product. The per-page count is
 // the largest number of blanks in one property of one node, not a sum over nodes, so a second
 // declaration of the same @id resolving to the first does not double it.
-func emptyURLs(p *crawler.Page, g schemaorg.Graph, roll *rollup) {
+func emptyURLs(p *crawler.Page, g schemaorg.Graph, roll *rollRecorder) {
 	type found struct {
 		props map[string]bool
 		max   int

@@ -116,6 +116,10 @@ type OutputConfig struct {
 	// FailOn makes the crawl exit with an error, after writing the report, when it found an
 	// issue of this severity or worse: "error", "warning" or "info". Empty never fails.
 	FailOn string `mapstructure:"fail_on"`
+	// SaveHTML, when set, saves every crawled HTML page to this directory as it is fetched
+	// (internal/htmlarchive), so it can be read or analyzed later without recrawling. The
+	// directory must not already hold another crawl's HTML.
+	SaveHTML string `mapstructure:"save_html"`
 }
 
 // AnalyzersConfig selects which analyzers run.
@@ -206,6 +210,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("output.sitemap_path", d.Output.SitemapPath)
 	v.SetDefault("output.per_page_info", d.Output.PerPageInfo)
 	v.SetDefault("output.fail_on", d.Output.FailOn)
+	v.SetDefault("output.save_html", d.Output.SaveHTML)
 	v.SetDefault("crawl.urls", d.Crawl.URLs)
 	v.SetDefault("crawl.from_sitemap", d.Crawl.FromSitemap)
 	v.SetDefault("crawl.max_depth", d.Crawl.MaxDepth)

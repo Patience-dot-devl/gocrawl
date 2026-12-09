@@ -171,26 +171,35 @@ type gapEntry struct {
 // analyzer's rollup.
 const maxExamples = 5
 
+// templateGaps returns the indexes of the expectations an HTML 200 page's template misses, and
+// the page's canonical URL. It reads the page's DOM, so AnalyzePage calls it.
+func templateGaps(p *crawler.Page) (gaps []int, canonical string) {
+	tmpl := Classify(p.FinalURL)
+	g, _ := schemaorg.Parse(p.Doc)
+	for i, exp := range expectations {
+		if exp.template == tmpl && !g.HasType(exp.anyOf...) {
+			gaps = append(gaps, i)
+		}
+	}
+	return gaps, analyze.CanonicalURL(p)
+}
+
 // templateGapIssues reports, per template, the schema every page of that template is missing.
 // Shopify templates are shared across every page they render, so a gap is a property of the
 // template — reporting it per page would repeat one fact several hundred times.
-func templateGapIssues(result *crawler.Result, base string) []analyze.Issue {
+func templateGapIssues(result *crawler.Result, facts analyze.Facts, base string) []analyze.Issue {
 	entries := make(map[gapKey]*gapEntry)
 	var order []gapKey
 
 	for _, p := range result.Pages {
-		if !p.IsHTML() || p.StatusCode != 200 {
+		f, ok := facts[p].(*pageFacts)
+		if !ok || !f.checked {
 			continue
 		}
-		tmpl := Classify(p.FinalURL)
-		g, _ := schemaorg.Parse(p.Doc)
-		canonical := analyze.CanonicalURL(p)
-		ck := analyze.URLKey(canonical)
-		for _, exp := range expectations {
-			if exp.template != tmpl || g.HasType(exp.anyOf...) {
-				continue
-			}
-			key := gapKey{template: tmpl, label: exp.label}
+		ck := analyze.URLKey(f.canonical)
+		for _, i := range f.gaps {
+			exp := expectations[i]
+			key := gapKey{template: exp.template, label: exp.label}
 			e, ok := entries[key]
 			if !ok {
 				e = &gapEntry{anyOf: exp.anyOf, seen: make(map[string]bool)}
@@ -205,7 +214,7 @@ func templateGapIssues(result *crawler.Result, base string) []analyze.Issue {
 			e.seen[ck] = true
 			e.pages++
 			if len(e.examples) < maxExamples {
-				e.examples = append(e.examples, canonical)
+				e.examples = append(e.examples, f.canonical)
 			}
 		}
 	}

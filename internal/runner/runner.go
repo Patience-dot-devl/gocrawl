@@ -38,6 +38,7 @@ import (
 	"github.com/Patience-dot-devl/gocrawl/internal/analyze/wordpress"
 	"github.com/Patience-dot-devl/gocrawl/internal/config"
 	"github.com/Patience-dot-devl/gocrawl/internal/crawler"
+	"github.com/Patience-dot-devl/gocrawl/internal/htmlarchive"
 	"github.com/Patience-dot-devl/gocrawl/internal/render"
 	"github.com/Patience-dot-devl/gocrawl/internal/report"
 	"github.com/Patience-dot-devl/gocrawl/internal/sitemapgen"
@@ -180,6 +181,22 @@ func Run(ctx context.Context, cfg config.Config, seed string, runOpts ...RunOpti
 		return nil, err
 	}
 
+	// --save-html: open the archive before anything is fetched, so a directory that already
+	// holds another crawl's HTML fails the run at once. Pages are saved from the per-page hook
+	// below, before the crawl drops their HTML.
+	var archive *htmlarchive.Writer
+	if cfg.Output.SaveHTML != "" {
+		if archive, err = htmlarchive.Create(cfg.Output.SaveHTML, givenSeed, cfg.Render); err != nil {
+			return nil, err
+		}
+		// Close on every return; the happy path closes it first, below, to report on it.
+		defer func() {
+			if archive != nil {
+				_, _ = archive.Close()
+			}
+		}()
+	}
+
 	// Analyzers that fetch extra resources (sitemap.xml, llms.txt, the --specialized probes)
 	// use a raw fetcher regardless of render mode. It's built fresh here rather than reusing
 	// engine's fetcher, so — unlike that fetcher and the robots fetcher inside crawler.New —
@@ -208,6 +225,30 @@ func Run(ctx context.Context, cfg config.Config, seed string, runOpts ...RunOpti
 		return nil, fmt.Errorf("from_sitemap: no sitemap with in-scope URLs found for %s", seed)
 	}
 	engine.SetURLs(list)
+
+	// The analyzers are chosen before the crawl so the ones that stream (analyze.PageAnalyzer)
+	// can analyze each page as it is fetched. When all of them stream, nothing reads a page's
+	// body or DOM after its per-page pass, so the crawl drops them right there.
+	reg := BuildRegistry(governed, RegistryOptions{
+		Specialized:           cfg.Analyzers.Specialized,
+		SecurityAudit:         cfg.Analyzers.SecurityAudit,
+		CheckExternal:         cfg.Analyzers.CheckExternal,
+		IgnoreExternalTagging: cfg.Analyzers.IgnoreExternalTagging,
+		SitemapOptions: []sitemap.Option{
+			sitemap.WithURLs(sm.all.URLs, sm.all.Parsed, sm.all.InvalidDeclared, sm.all.TruncatedDeclared),
+			sitemap.WithUnreachable(sm.all.Unreachable),
+		},
+	})
+	analyzers, skipped := planAnalyzers(reg, cfg.Analyzers, cfg.Crawl.StripQuery)
+	pipeline := analyze.NewPipeline(analyzers)
+	hook := pipeline.OnPage
+	if archive != nil {
+		hook = func(ctx context.Context, p *crawler.Page) {
+			pipeline.OnPage(ctx, p)
+			archive.Save(p)
+		}
+	}
+	engine.SetPageHook(hook, pipeline.Streams())
 	// attach before announcing the crawling phase, so a pause queued during the pre-pass is
 	// already in the engine's state when the phase event goes out.
 	settings.control.attach(engine)
@@ -225,18 +266,7 @@ func Run(ctx context.Context, cfg config.Config, seed string, runOpts ...RunOpti
 	}
 	result.Coverage.Tape, result.Coverage.TapeOff = progress.tapes()
 
-	reg := BuildRegistry(governed, RegistryOptions{
-		Specialized:           cfg.Analyzers.Specialized,
-		SecurityAudit:         cfg.Analyzers.SecurityAudit,
-		CheckExternal:         cfg.Analyzers.CheckExternal,
-		IgnoreExternalTagging: cfg.Analyzers.IgnoreExternalTagging,
-		SitemapOptions: []sitemap.Option{
-			sitemap.WithURLs(sm.all.URLs, sm.all.Parsed, sm.all.InvalidDeclared, sm.all.TruncatedDeclared),
-			sitemap.WithUnreachable(sm.all.Unreachable),
-		},
-	})
-	analyzers, skipped := planAnalyzers(reg, cfg.Analyzers, cfg.Crawl.StripQuery)
-	issues := analyze.Run(ctx, analyzers, result)
+	issues := pipeline.Finish(ctx, result)
 	if !cfg.Output.PerPageInfo {
 		issues = analyze.RollupSiteWide(result, issues)
 	}
@@ -271,6 +301,16 @@ func Run(ctx context.Context, cfg config.Config, seed string, runOpts ...RunOpti
 	}
 	if note := budgetNote(opts.MaxPages, result.Coverage.SitemapTotal); note != "" {
 		rep.Notes = append(rep.Notes, note)
+	}
+	if archive != nil {
+		saved, aerr := archive.Close()
+		dir := archive.Dir()
+		archive = nil
+		if aerr != nil {
+			rep.Notes = append(rep.Notes, fmt.Sprintf("saving HTML stopped early: %v; the %d pages saved before it are in %s", aerr, saved, dir))
+		} else {
+			rep.Notes = append(rep.Notes, fmt.Sprintf("HTML of %d pages saved to %s", saved, dir))
+		}
 	}
 
 	// The crawled site is rendered as a tab in the HTML report (report.Build attaches it). When

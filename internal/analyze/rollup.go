@@ -140,7 +140,7 @@ func htmlPagesByHost(result *crawler.Result) map[string]int {
 		return n
 	}
 	for _, p := range result.Pages {
-		if p.Doc == nil {
+		if !p.IsHTML() {
 			continue
 		}
 		if host, ok := hostOf(p.FinalURL); ok {

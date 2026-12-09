@@ -110,6 +110,9 @@ output:
   # Exit with a non-zero status, after writing the report, if any issue is at or above this
   # severity: "error", "warning" or "info". Empty never fails. Useful as a CI gate.
   fail_on: ""
+  # Also save every crawled HTML page (gzipped, with an index) to this directory as it is
+  # fetched, for later analysis without recrawling. Must not hold another crawl's HTML.
+  save_html: ""
 
 analyzers:
   # If "enabled" is non-empty, only those analyzers run. Otherwise all run except those

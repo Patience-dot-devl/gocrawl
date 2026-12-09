@@ -65,6 +65,7 @@ func newCrawlCmd() *cobra.Command {
 	f.Bool("security-audit", false, "enable the opt-in security audit (TLS/certificate, cookie attributes, response-header hygiene)")
 	f.Bool("ignore-external-tagging", true, "ignore the utm analyzer's tagging-quality warnings for links leaving the domain")
 	f.Bool("save", false, "also save the crawl to the store for later `gocrawl history` / `gocrawl compare`")
+	f.String("save-html", "", "also save every crawled HTML page, gzipped with an index, to this directory (for later analysis)")
 	f.String("store-dir", "", "store directory for --save (default: ~/.gocrawl/crawls)")
 	return cmd
 }
@@ -226,6 +227,9 @@ func applyFlagOverrides(cmd *cobra.Command, cfg *config.Config) {
 	}
 	if f.Changed("fail-on") {
 		cfg.Output.FailOn, _ = f.GetString("fail-on")
+	}
+	if f.Changed("save-html") {
+		cfg.Output.SaveHTML, _ = f.GetString("save-html")
 	}
 	if f.Changed("per-page-info") {
 		cfg.Output.PerPageInfo, _ = f.GetBool("per-page-info")
