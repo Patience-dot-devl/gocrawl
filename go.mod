@@ -6,15 +6,15 @@ toolchain go1.27.4
 
 require (
 	github.com/PuerkitoBio/goquery v1.14.0
-	github.com/charmbracelet/huh v1.0.0
-	github.com/chromedp/cdproto v0.160.12
-	github.com/chromedp/chromedp v0.24.1
+	github.com/charmbracelet/huh v1.0.1
+	github.com/chromedp/cdproto v0.161.2
+	github.com/chromedp/chromedp v0.24.6
 	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/viper v1.21.0
 	github.com/temoto/robotstxt v1.1.2
 	golang.org/x/net v0.63.0
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.48.0
 	golang.org/x/text v0.44.0
 	golang.org/x/time v0.16.0
