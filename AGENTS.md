@@ -162,9 +162,15 @@ Registered analyzers (in order): `seo`, `redirects` (pkg `httpx`), `links`, `rob
 `robotscheck`), `sitemap`, `structured`, `perf`, `images`, `urls`, `security`, `pagination`,
 `hreflang`, `amp`, `duplicates`, `content`, `botwall` (CAPTCHA / bot-challenge detection),
 the CMS-specific `wordpress` and `shopify`, the SEA analyzers `utm` / `tracking` / `datalayer` / `landing` /
-`consent`, and the AI-search analyzers `aeo` (Answer Engine Optimization) / `geo` (Generative
-Engine Optimization). `seaurl` is a shared UTM-parsing helper and `schemaorg` a shared JSON-LD
+`consent`, the AI-search analyzers `aeo` (Answer Engine Optimization) / `geo` (Generative
+Engine Optimization), and `extract` (custom extraction: the user's own CSS / regex rules, idle
+without rules). `seaurl` is a shared UTM-parsing helper and `schemaorg` a shared JSON-LD
 parser, **not** analyzers.
+
+`extract`'s values are report data, not findings: `AnalyzePage` returns them as one carrier
+issue per page (`extract.CodeValues`), and `runner.Run` moves those into `Report.Extractions`
+with `extract.Split` straight after `Pipeline.Finish`, before the site-wide rollup and the
+summary. Only its `required` / `forbidden` assertions stay in the issue list.
 
 `consent` leans on a property of the crawl rather than on markup alone: gocrawl never clicks a
 consent banner, so every page it fetches is a pre-consent visit, and any tracking cookie or

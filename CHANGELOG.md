@@ -6,6 +6,21 @@ All notable changes to `gocrawl` are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Custom extraction: the new `extract` analyzer runs your own CSS-selector and regex rules
+  (`extract.rules` in YAML, `--extract NAME=KIND:EXPR` on the CLI) on every 2xx HTML page. The
+  values appear per URL in a new `extractions` field of the JSON report, an Extraction tab in
+  the HTML report, and a wide CSV written with `--extract-csv` (also on `gocrawl render`). A
+  rule marked `required` or `forbidden` reports `extract-missing` / `extract-forbidden` on
+  pages where it finds nothing / something. XPath, and rules in the MCP server and web API,
+  come later.
+
+### Security
+
+- Build with Go 1.27.5 and `golang.org/x/net` v0.64.0, which fix GO-2026-7037, -7038, -7039,
+  -7049, -7051 and -7052 in `net/http`, HTTP/2, `mime/multipart` and `encoding/json`.
+
 ## [1.0.0-beta.4] - 2026-12-09
 
 ### Added

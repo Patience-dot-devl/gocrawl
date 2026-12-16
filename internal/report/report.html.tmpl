@@ -166,6 +166,14 @@
   .tabs .tab:hover { color:var(--fg); }
   .tabs .tab.active { color:var(--accent-2); border-bottom-color:var(--accent-2); }
   .tabpanel[hidden] { display:none; }
+  /* extraction tab */
+  #tab-extract .ex-rules { margin:0 0 1rem; padding:0; list-style:none; display:flex; flex-wrap:wrap; gap:.5rem; }
+  #tab-extract .ex-rules li { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:.4rem .6rem; font-size:.82rem; }
+  #tab-extract .ex-rules li b { color:var(--accent-2); }
+  #tab-extract .ex-rules li span { color:var(--muted); }
+  #tab-extract td.ex-cell div + div { border-top:1px dashed var(--border); margin-top:.25rem; padding-top:.25rem; }
+  #tab-extract td.ex-cell { word-break:break-word; max-width:22rem; }
+  #tab-extract .ex-trunc { color:var(--warning); font-size:.72rem; font-weight:700; }
   /* site-map: node-link (org-chart) diagram */
   #tab-sitemap .sm-meta { color:var(--muted); font-size:.9rem; margin-bottom:.75rem; }
   #tab-sitemap .sm-meta code { background:var(--bg); padding:.1rem .45rem; border-radius:4px; }
@@ -264,6 +272,7 @@
   <nav class="tabs">
     <button type="button" class="tab active" data-tab="report">Issues &amp; summary</button>
     {{if .SiteMap}}<button type="button" class="tab" data-tab="sitemap">Site map</button>{{end}}
+    {{if .Extractions}}<button type="button" class="tab" data-tab="extract">Extraction</button>{{end}}
   </nav>
 
   <section class="tabpanel" id="tab-report">
@@ -369,6 +378,27 @@
     <h3>Site-wide issues <span class="sm-muted">({{len .SiteMap.SiteWide}}, not tied to a single page)</span></h3>
     <ul class="sm-issuelist">{{range .SiteMap.SiteWide}}<li class="sm-issue {{severityClass .Severity}}"><span class="sm-dot"></span><code>{{.Code}}</code><span class="sm-an">{{.Analyzer}}</span><span class="sm-msg">{{.Message}}</span></li>{{end}}</ul>
     {{end}}
+  </section>
+  {{end}}
+
+  {{with .Extractions}}{{$t := .}}
+  <section class="tabpanel" id="tab-extract" hidden>
+    <ul class="ex-rules">{{range .Rules}}<li><b>{{.Name}}</b> <code>{{.Expr}}</code> <span>{{ruleSummary .}}</span>{{if .URLs}} <span>on URLs matching <code>{{.URLs}}</code></span>{{end}}</li>{{end}}</ul>
+    {{if .Pages}}
+    <div class="tablewrap">
+    <table class="issues" id="extractTable">
+      <thead><tr><th>URL</th>{{range .Rules}}<th>{{.Name}}</th>{{end}}</tr></thead>
+      <tbody>
+        {{range .Pages}}
+        <tr>
+          <td class="url"><a href="{{.URL}}" target="_blank" rel="noopener">{{.URL}}</a>{{if .Truncated}} <span class="ex-trunc" title="a value was cut or values were dropped">truncated</span>{{end}}</td>
+          {{range extractCells $t .}}<td class="ex-cell">{{range .Values}}<div>{{.}}</div>{{end}}</td>{{end}}
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+    </div>
+    {{else}}<p class="empty">No page matched a rule's URL pattern.</p>{{end}}
   </section>
   {{end}}
 </main>

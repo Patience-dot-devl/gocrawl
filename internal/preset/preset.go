@@ -226,6 +226,12 @@ var (
 		Intro:     "robots.txt, the XML sitemap and bot walls: whether crawlers can find and fetch every page that matters.",
 		Analyzers: []string{"robots", "sitemap", "botwall"},
 	}
+	secExtract = Section{
+		ID:        "extraction",
+		Title:     "Custom extraction",
+		Intro:     "Your own extraction rules: pages where a required value is missing or a forbidden one turns up. Empty unless the crawl ran extraction rules; the extracted values themselves are in the HTML report and --extract-csv.",
+		Analyzers: []string{"extract"},
+	}
 	secHealthHygiene = Section{
 		ID:        "hygiene",
 		Title:     "Technical hygiene",
@@ -278,7 +284,7 @@ var all = []Preset{
 			secCrawlability, secOnPage, secLinks, secStructured, secInternational, secPerformance,
 			secSecurity, secPlatform, secTracking, secCampaigns,
 			{ID: "landing", Title: secLanding.Title, Intro: secLanding.Intro, Analyzers: []string{"landing"}},
-			secConsent, secGEO, secAEO,
+			secConsent, secGEO, secAEO, secExtract,
 		},
 	},
 }
