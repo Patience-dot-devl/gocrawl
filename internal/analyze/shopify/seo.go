@@ -42,16 +42,17 @@ func seoIssues(p *crawler.Page, tmpl Template) []analyze.Issue {
 	}
 
 	// A sorted or filtered collection is the same set of products in a different order. Left
-	// self-canonical, each permutation competes with the collection it came from.
+	// self-canonical, each permutation competes with the collection it came from; canonicalised
+	// to some other collection, it tells search engines the wrong page is the original.
 	if tmpl == TemplateCollection {
 		if param, ok := facetParam(p.FinalURL); ok {
 			canonical := canonicalOf(p)
-			if canonical == "" || sameURL(canonical, p.FinalURL) {
+			if want := unfilteredURL(p.FinalURL); !canonicalisedTo(canonical, want) {
 				issues = append(issues, analyze.Issue{
 					Analyzer: "shopify", URL: p.FinalURL, Severity: analyze.Warning,
 					Code:    "shopify-indexable-facet",
 					Message: "A sorted or filtered collection URL is indexable and not canonicalised to the unfiltered collection",
-					Data:    map[string]any{"parameter": param, "canonical": canonical},
+					Data:    map[string]any{"parameter": param, "canonical": canonical, "canonical_should_be": want},
 				})
 			}
 		}
@@ -95,6 +96,40 @@ func facetParam(rawURL string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// unfilteredURL returns a collection URL without its query and fragment: the collection every
+// sorted or filtered permutation of it should be canonicalised to.
+func unfilteredURL(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	u.RawQuery, u.Fragment = "", ""
+	return u.String()
+}
+
+// canonicalisedTo reports whether a faceted collection's canonical points at its unfiltered
+// collection. Only the path is compared, ignoring a trailing slash: a store crawled on its
+// .myshopify.com domain canonicalises to its primary domain, which is right. A canonical that
+// keeps a pagination parameter is right too, but one that keeps a facet parameter is still a
+// permutation, and one naming another path names the wrong collection.
+func canonicalisedTo(canonical, want string) bool {
+	if canonical == "" {
+		return false
+	}
+	if _, faceted := facetParam(canonical); faceted {
+		return false
+	}
+	c, err := url.Parse(canonical)
+	if err != nil {
+		return false
+	}
+	w, err := url.Parse(want)
+	if err != nil {
+		return false
+	}
+	return strings.TrimRight(c.Path, "/") == strings.TrimRight(w.Path, "/")
 }
 
 // sameURL compares two URLs ignoring a trailing slash and fragment, which differ without
