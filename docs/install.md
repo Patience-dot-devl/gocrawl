@@ -5,7 +5,7 @@ scope: "Per-platform install on Windows, macOS, and Linux — `go install`, buil
 topic: "reference"
 status: "current"
 superseded_by: []
-updated: 2026-12-09
+updated: 2026-12-16
 depends_on: ["web.md", "configuration.md", "mcp.md", "presets.md"]
 sources: ["../.goreleaser.yaml", "../Makefile"]
 ---
@@ -147,7 +147,7 @@ Each release also publishes a container image with the web UI built in:
 
 ```sh
 docker run --rm -p 127.0.0.1:8080:8080 -v gocrawl:/home/nonroot/.gocrawl \
-  ghcr.io/patience-dot-devl/gocrawl:latest
+  ghcr.io/patience-dot-devl/gocrawl:1.0.0-beta.4
 ```
 
 It starts `gocrawl serve` and prints a link with an access token (`docker logs <container>`

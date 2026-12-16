@@ -1,12 +1,12 @@
 ---
 id: "output"
 title: "Output / report"
-scope: "The JSON, CSV, and HTML report formats — `Report`, `Summary`, `Issue` — with examples."
+scope: "The JSON, CSV, HTML, audit, and PDF report formats — `Report`, `Summary`, `Issue` — with examples."
 topic: "reference"
 status: "current"
 superseded_by: []
 updated: 2026-12-16
-depends_on: ["mcp.md", "configuration.md", "analyzers.md", "storage.md", "presets.md"]
+depends_on: ["mcp.md", "presets.md", "configuration.md", "analyzers.md", "storage.md"]
 sources: ["../internal/report/report.go", "../internal/sitemapgen", "../internal/analyze/analyze.go", "../internal/crawler/types.go", "../internal/htmlarchive/htmlarchive.go"]
 ---
 # Output / report reference
@@ -80,6 +80,8 @@ The top-level [`Report`](../internal/report/report.go):
 | `started_at` | string | Crawl start time, RFC 3339 (e.g. `2026-06-09T10:00:00Z`). |
 | `finished_at` | string | Crawl finish time, RFC 3339. |
 | `pages_crawled` | int | Number of pages fetched. |
+| `preset` | string | The [report preset](presets.md) the crawl ran under. Omitted when none. |
+| `analyzers` | array | The analyzers that ran, in run order. Omitted when empty (older reports predate it). |
 | `summary` | object | Aggregated counts — see [Summary](#summary). |
 | `issues` | array | Every [Issue](#issue) emitted by the analyzers. |
 | `notes` | array | Advisories about the run itself (e.g. analyzers skipped because `strip_query` is on, or [partial coverage](#coverage)), not page findings. Omitted when empty. |
@@ -163,7 +165,7 @@ A first Ctrl-C during `gocrawl crawl` cancels the crawl gracefully and still wri
 was fetched so far as a report with `interrupted: true`, rather than losing everything; a
 second Ctrl-C falls through to the OS default (immediate termination) if the crawl is slow to
 unwind. `--max-duration` (e.g. `--max-duration 90m`) stops the crawl the same way once its
-wall-clock budget elapses, reported as `duration_limit_reached: true`.
+budget of active crawl time elapses, reported as `duration_limit_reached: true`.
 
 When `complete` is false, a `notes` entry spells out what happened (which limit was hit, or
 that the crawl was interrupted) and how to get full coverage, and the **HTML report shows a
@@ -193,7 +195,7 @@ budget (500) is below the sitemap total (1,240); this crawl covered at most 40% 
       "analyzer": "redirects",
       "url": "https://example.com/old",
       "severity": "info",
-      "code": "redirect",
+      "code": "http-redirect",
       "message": "Page redirects",
       "data": { "to": "https://example.com/new", "status": 301 }
     },
@@ -201,7 +203,7 @@ budget (500) is below the sitemap total (1,240); this crawl covered at most 40% 
       "analyzer": "seo",
       "url": "https://example.com/about",
       "severity": "warning",
-      "code": "long-title",
+      "code": "seo-long-title",
       "message": "Title may be truncated in SERPs",
       "data": { "length": 73, "title": "About our company — …" }
     }
@@ -225,12 +227,13 @@ with a header row. Columns, in order:
 | `data` | The issue's `data` map, JSON-encoded into a single cell (empty if none). |
 
 The summary block is **not** included in CSV output — only the issue rows. Use JSON if you
-need the aggregated counts.
+need the aggregated counts. A cell that starts with `=`, `+`, `-` or `@` gets a leading `'`,
+so a spreadsheet app reads crawled text as text, not as a formula.
 
 ```csv
 analyzer,severity,code,url,message,data
-redirects,info,redirect,https://example.com/old,Page redirects,"{""status"":301,""to"":""https://example.com/new""}"
-seo,warning,long-title,https://example.com/about,Title may be truncated in SERPs,"{""length"":73,""title"":""About our company — …""}"
+redirects,info,http-redirect,https://example.com/old,Page redirects,"{""status"":301,""to"":""https://example.com/new""}"
+seo,warning,seo-long-title,https://example.com/about,Title may be truncated in SERPs,"{""length"":73,""title"":""About our company — …""}"
 ```
 
 ## HTML report

@@ -36,8 +36,10 @@ Source: [`internal/preset/preset.go`](../internal/preset/preset.go) (the catalog
 | `sea` | Paid search & tracking audit | Tracking & measurement (`tracking`, `datalayer`) · Campaign tagging (`utm`) · Landing pages (`landing`, `perf`) · Privacy & consent (`consent`) | — |
 | `full` | Full site audit | Every analyzer, in fifteen sections (the last, Custom extraction, is empty unless the crawl ran [extraction rules](configuration.md#custom-extraction)) | specialized checks and security audit |
 
-`full` turns on the specialized checks, which include the WordPress analyzer's **active** security
-probes. Use it on sites you are allowed to probe.
+`geo` and `full` turn on the specialized checks. In `geo` that means the AEO answer-lead and GEO
+quotable-density heuristics. Only `full` also runs the `wordpress` and `shopify` analyzers, so
+only `full` sends the WordPress analyzer's **active** security probes and the Shopify
+`/products.json` probe. Use `full` on sites you are allowed to probe.
 
 The `geo` preset recommends `--render headless` but doesn't apply it: headless rendering needs a
 local Chrome or Chromium, and a preset must never make a crawl fail where raw mode would work.
@@ -158,8 +160,9 @@ example.com as an artifact"* is enough. The skill
 
 1. maps the request to a preset and an output (artifact, PDF or both);
 2. uses the gocrawl MCP `audit` tool when it's available, and the `gocrawl` CLI otherwise;
-3. installs gocrawl if it's missing — building from a checkout, `go install`, Homebrew / Scoop,
-   a release binary, or Docker, in that order — and checks the install with `gocrawl presets`;
+3. installs gocrawl if it's missing — building from a checkout, `go install`, Homebrew / Scoop
+   (once they're published), a release binary, or Docker, in that order — and checks the
+   install with `gocrawl presets`;
 4. crawls once, renders the audit HTML and/or PDF, publishes the HTML as an artifact or hands
    over the PDF, and sums up the score and top priorities in a few lines.
 

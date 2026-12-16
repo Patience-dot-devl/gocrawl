@@ -11,7 +11,7 @@ the [project README](../README.md) for install and a quick start; come here for 
 | [Configuration](configuration.md) | Every option, flag, env var, and default; config layering; analyzer selection; annotated example config. |
 | [Analyzers](analyzers.md) | What each of the twenty-six analyzers checks (technical SEO + SEA + AI search + WordPress + Shopify + custom extraction), with every issue code, severity, threshold, and `data` field. |
 | [Report presets](presets.md) | The seo, geo, site-health, sea and full presets; the styled audit and PDF reports; scoring; one-prompt reports from Claude Code |
-| [Output / report](output.md) | The JSON, CSV, and HTML report formats — `Report`, `Summary`, `Issue` — with examples. |
+| [Output / report](output.md) | The JSON, CSV, HTML, audit, and PDF report formats — `Report`, `Summary`, `Issue` — with examples. |
 | [Storage & comparison](storage.md) | Saving crawls (`--save`), listing them (`gocrawl history`), and diffing them over time (`gocrawl compare`, with a `--fail-on-new` CI gate). |
 | [Redirect-rule verification](redirect-check.md) | Checking a HubSpot-style redirect-rule CSV export against a live site with `gocrawl check-redirects`. |
 | [MCP server](mcp.md) | Running gocrawl as an MCP server, registering it with clients, and the `crawl` / `audit` / `list_presets` / `list_analyzers` tool schemas. |

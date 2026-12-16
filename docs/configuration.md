@@ -6,7 +6,7 @@ topic: "reference"
 status: "current"
 superseded_by: []
 updated: 2026-12-16
-depends_on: ["output.md", "presets.md", "analyzers.md", "web.md", "storage.md", "mcp.md"]
+depends_on: ["output.md", "presets.md", "storage.md", "analyzers.md", "web.md", "mcp.md"]
 sources: ["../internal/config/config.go", "../internal/crawler/types.go", "../internal/analyze/analyze.go", "../configs/example.yaml"]
 ---
 # Configuration reference
@@ -70,6 +70,8 @@ default** (the value used when you set nothing).
 | `output.path` | `--out` / `-o` | string | *(empty = stdout)* | File to write the report to. |
 | `output.save_html` | `--save-html` | string | *(none)* | Also save every crawled HTML page, gzipped with an index, to this directory for later analysis without recrawling. See [Saved HTML](output.md#saved-html). |
 | `output.sitemap_path` | `--sitemap` | string | *(none)* | Also write a standard `sitemap.xml` of crawled pages here. The HTML report always includes a [Site map tab](output.md#site-map). |
+| — | `--save` | bool | `false` | Also save the report, and a SQLite crawl database beside it, to the crawl store, for `gocrawl history`, `compare` and `render`. See [Storage & comparison](storage.md). |
+| `store.dir` | `--store-dir` | string | *(empty = `~/.gocrawl/crawls`)* | Where `--save` writes crawls and where `history` / `compare` / `render` read them. See [Crawl store](#crawl-store). |
 | `output.extract_csv` | `--extract-csv` | string | *(none)* | Also write the custom extraction values to this CSV: one row per page, one column per rule. See [Custom extraction](#custom-extraction). |
 | `output.fail_on` | `--fail-on` | string | *(empty)* | Exit with a non-zero status, after writing the report, if any issue is at or above this severity: `error`, `warning`, or `info`. See [Failing a CI build](#failing-a-ci-build). |
 | `output.per_page_info` | `--per-page-info` | bool | `false` | List every `info` finding on its page. By default an `info` finding that repeats identically across most of a host's pages is reported once for the host; see [Site-wide findings](output.md#site-wide-findings). |
@@ -575,7 +577,8 @@ the report says so in its notes and is still written. The MCP server and the web
 ## Environment variables
 
 Environment variables use the prefix `GOCRAWL_`, with the config key uppercased and dots
-replaced by underscores. They override the YAML file and are overridden by CLI flags.
+replaced by underscores. They override the YAML file and are overridden by CLI flags. Every
+YAML key in the [Options](#options) table has one; the most used are:
 
 | Config key | Environment variable |
 | --- | --- |
@@ -600,11 +603,10 @@ replaced by underscores. They override the YAML file and are overridden by CLI f
 GOCRAWL_CRAWL_MAX_DEPTH=1 GOCRAWL_CRAWL_CONCURRENCY=8 gocrawl crawl https://example.com
 ```
 
-> Environment overrides are wired for the core crawl options listed above (the ones with
-> built-in defaults in [`config.go`](../internal/config/config.go)). For options without a
-> built-in default — `seed`, `output.path`, `output.sitemap_path`, `crawl.allow_subdomains`,
-> `crawl.follow_external`, `crawl.follow_nofollow`, `crawl.include`, `crawl.exclude`, and the
-> analyzer lists — set them in the YAML file or via CLI flags rather than the environment.
+> The same pattern covers the keys not listed, such as `GOCRAWL_CRAWL_ALLOW_SUBDOMAINS`,
+> `GOCRAWL_OUTPUT_PATH` or `GOCRAWL_ANALYZERS_SPECIALIZED`. List values are comma-separated
+> (`GOCRAWL_CRAWL_INCLUDE=/blog,/docs`), so a list whose items contain commas, such as
+> `crawl.headers`, is better set in YAML or with `GOCRAWL_CRAWL_HEADER_FILE`.
 
 ## Example config file
 

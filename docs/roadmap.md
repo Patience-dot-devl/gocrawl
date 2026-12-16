@@ -6,7 +6,7 @@ topic: "reference"
 status: "current"
 superseded_by: []
 updated: 2026-12-16
-depends_on: ["analyzers.md", "architecture.md", "output.md", "mcp.md", "configuration.md", "web.md", "redirect-check.md", "superpowers/specs/2026-12-16-custom-extraction-design.md", "storage.md", "superpowers/specs/2026-11-26-disk-backed-crawl-data-design.md", "superpowers/plans/2026-12-16-crawl-database-stage-2.md"]
+depends_on: ["analyzers.md", "architecture.md", "output.md", "mcp.md", "configuration.md", "web.md", "redirect-check.md", "presets.md", "superpowers/specs/2026-12-16-custom-extraction-design.md", "storage.md", "superpowers/specs/2026-11-26-disk-backed-crawl-data-design.md", "superpowers/plans/2026-12-16-crawl-database-stage-2.md"]
 sources: ["../internal/crawler", "../internal/store", "../internal/diff", "../internal/sitemapgen"]
 ---
 # Feature roadmap
@@ -65,13 +65,14 @@ The current baseline. Everything here works today.
 [chromedp]: https://github.com/chromedp/chromedp
 - **SEA analyzers** — UTM-parameter auditing (`utm`), tracking-pixel / GTM / GA4 / Meta-Pixel
   detection (`tracking`), and landing-page relevance (`landing`). Each was added as a new
-  `analyze.Analyzer` with **no changes to the crawl engine** — the worked example for the
+  analyzer with **no changes to the crawl engine** — the worked example for the
   analyzer architecture (see [Architecture](architecture.md#adding-an-analyzer)).
 - **JSON, CSV & HTML reports** — JSON (default) and CSV for tooling, plus a self-contained
-  HTML page (inline CSS, no JS, no external assets) for sharing as an artifact. See the
+  HTML page (inline CSS and a small inline script, no external assets) for sharing as an
+  artifact. See the
   [Output reference](output.md).
-- **MCP server** — drive crawls from agentic tools via the `crawl` and `list_analyzers`
-  tools. See the [MCP guide](mcp.md).
+- **MCP server** — drive crawls from agentic tools via the `crawl`, `audit`, `list_presets`
+  and `list_analyzers` tools. See the [MCP guide](mcp.md).
 - **Layered configuration** — defaults → YAML → env → flags, with `gocrawl init` to
   scaffold a config. See the [Configuration reference](configuration.md).
 - **Persistent crawl storage** — `gocrawl crawl --save` writes a crawl to an on-disk store
@@ -96,7 +97,16 @@ The current baseline. Everything here works today.
 - **Redirect-rule checks** — `gocrawl check-redirects` verifies a redirect-rule CSV export
   against the live site and its `sitemap.xml`. See [Redirect check](redirect-check.md).
 - **Re-rendering saved crawls** — `gocrawl render` turns a saved JSON report or stored crawl
-  into HTML or CSV without recrawling.
+  into HTML, CSV, JSON, or the audit / PDF report (as any preset, with `--preset`) without
+  recrawling.
+- **Report presets and audit reports** — `--preset seo|geo|site-health|sea|full` runs a
+  ready-made audit, and `--format audit|pdf` writes a scored, print-ready report. See
+  [Report presets](presets.md).
+- **Saved HTML** — `gocrawl crawl --save-html DIR` keeps every crawled page's HTML, gzipped
+  with an index, for analysis without recrawling. See [Saved HTML](output.md#saved-html).
+- **Claude Code plugin** — this repository is a plugin marketplace: the `gocrawl` plugin
+  registers the MCP server and a `site-report` skill that turns one prompt into a finished
+  report. See [Report presets](presets.md).
 - **Custom extraction** — user-defined CSS-selector and regex rules (`extract.rules`,
   `--extract`) whose values the report lists per URL (JSON `extractions`, the HTML report's
   Extraction tab, `--extract-csv`), with optional `required` / `forbidden` assertions that
@@ -134,7 +144,7 @@ config / report / MCP surface produced 28 verified findings, since fixed across 
   `<link>` rels and cover `iframe`/`video`/`source` et al.; gzip and truncated sitemaps are
   handled.
 - **CLI & robustness** — SIGINT produces a partial report instead of losing the crawl;
-  `--max-duration` bounds wall-clock time the same way; all config keys resolve from env
+  `--max-duration` bounds active crawl time the same way; all config keys resolve from env
   vars; file outputs are atomic (`internal/atomicfile`); the `gocrawl init` template was
   refreshed; `gocrawl render` accepts store IDs; a frontier worker pool bounds goroutines
   and gives true BFS; page bodies/DOMs are released after reporting to bound memory.
@@ -203,7 +213,8 @@ and scale.
   length, word count, inlinks, depth, response time) in the JSON, CSV and web UI. The
   analyzers compute most of this already.
 - **Agent-sized MCP tools** — the `crawl` tool returns every issue in one blocking call, more
-  than an agent's context holds on a real site. Add start/status tools and paged queries over
+  than an agent's context holds on a real site. The `audit` tool already returns only a compact
+  score summary and writes the full report to files. Add start/status tools and paged queries over
   stored crawls (issues by code or URL, page detail, compare).
 - **Disk-backed crawl data and resumable crawls** — keep pages and the frontier on disk
   (for example SQLite) and stream them through the analyzers, lifting the memory ceiling and
