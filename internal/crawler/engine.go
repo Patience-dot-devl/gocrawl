@@ -265,6 +265,7 @@ func (e *Engine) Crawl(ctx context.Context, seed string) (*Result, error) {
 			mu.Unlock()
 			return
 		}
+		page.Seq = len(result.Pages)
 		result.Pages = append(result.Pages, page)
 		result.index[normalizeURL(page.RequestedURL, e.opts.StripQuery)] = page
 		if finalNorm != "" {

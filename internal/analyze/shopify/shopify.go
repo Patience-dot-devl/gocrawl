@@ -68,6 +68,7 @@ type pageFacts struct {
 	gaps      []int // indexes into expectations the page's template misses
 	canonical string
 	issues    []analyze.Issue
+	flat      *flatVariant // set when the page's Product markup flattens its variants
 }
 
 // AnalyzePage records the page's Shopify facts; all issues come from Finish.
@@ -92,13 +93,14 @@ func (a Analyzer) AnalyzePage(_ context.Context, p *crawler.Page) ([]analyze.Iss
 	if p.StatusCode == 200 {
 		f.checked = true
 		f.gaps, f.canonical = templateGaps(p)
-		f.issues = a.analyzePage(p)
+		f.issues, f.flat = a.analyzePage(p)
 	}
 	return nil, f
 }
 
 // Finish detects the store from every page's facts and, on a Shopify site, reports it, the
-// template gaps, each page's findings in crawl order, and the opt-in probe.
+// template gaps, the flattened-variant rollup, each page's findings in crawl order, and the
+// opt-in probe.
 func (a Analyzer) Finish(ctx context.Context, result *crawler.Result, facts analyze.Facts) []analyze.Issue {
 	s := detect(result, facts)
 	if !s.detected {
@@ -118,6 +120,7 @@ func (a Analyzer) Finish(ctx context.Context, result *crawler.Result, facts anal
 		Code: "shopify-detected", Message: "Site is a Shopify storefront", Data: data,
 	}}
 	issues = append(issues, templateGapIssues(result, facts, base)...)
+	issues = append(issues, flatVariantIssue(result, facts, base)...)
 	for _, p := range result.Pages {
 		if f, ok := facts[p].(*pageFacts); ok {
 			issues = append(issues, f.issues...)
@@ -160,15 +163,17 @@ func (a Analyzer) productsJSONProbe(ctx context.Context, base string) []analyze.
 	}}
 }
 
-// analyzePage runs the checks that are genuinely per page — a conflict or a flattened variant
-// is a property of one template render, not of the store.
-func (a Analyzer) analyzePage(p *crawler.Page) []analyze.Issue {
+// analyzePage runs the checks that are genuinely per page — a conflict is a property of one
+// template render, not of the store. A flattened variant is returned separately: Finish rolls
+// those up, because Shopify's own structured_data filter makes it true of every product page.
+func (a Analyzer) analyzePage(p *crawler.Page) ([]analyze.Issue, *flatVariant) {
 	g, _ := schemaorg.Parse(p.Doc)
 	tmpl := Classify(p.FinalURL)
 	issues := schemaIssues(p, g, tmpl)
-	issues = append(issues, variantIssues(p, g, tmpl)...)
+	variant, flat := variantIssues(p, g, tmpl)
+	issues = append(issues, variant...)
 	issues = append(issues, seoIssues(p, tmpl)...)
-	return issues
+	return issues, flat
 }
 
 // site is what detection learned about the store, aggregated across every crawled page.

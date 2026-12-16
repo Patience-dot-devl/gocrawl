@@ -1,6 +1,7 @@
 package structured
 
 import (
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -224,45 +225,132 @@ func visibleText(s *goquery.Selection) string {
 	return clone.Text()
 }
 
+// cartFormSelector matches Shopify's add-to-cart form. A product card or quick-add tile posts
+// to /cart/add, so an <article> holding one is usually a product tile, not an article.
+const cartFormSelector = `form[action*="/cart/add"]`
+
+// articleHeadlineSelector matches an article's own headline. A product card titles itself with
+// a lower heading, so an <article> with a cart form and one of these is a shoppable post.
+const articleHeadlineSelector = `h1, [itemprop="headline"]`
+
 // hasArticleSignal reports whether the page has a substantial <article> with an author or
 // publish-date signal, and the article's word count.
+//
+// Many themes wrap product cards in <article>, so the first <article> on a collection or home
+// page is often a tile. An <article> holding an add-to-cart form is skipped unless it has a
+// headline (h1 or itemprop=headline) and enough words outside the form, which is a shoppable
+// blog post rather than a card. The first remaining one with enough words is used. The date has to sit inside that <article> (or in the
+// article:published_time / article:modified_time meta): a sitewide <time datetime> in an
+// announcement bar dates the bar, not the content.
 func hasArticleSignal(doc *goquery.Document) (int, bool) {
-	content := doc.Find("article").First()
-	if content.Length() == 0 {
-		return 0, false
-	}
-	words := len(strings.Fields(content.Text()))
-	if words < minArticleWords {
+	var content *goquery.Selection
+	words := 0
+	doc.Find("article").EachWithBreak(func(_ int, s *goquery.Selection) bool {
+		n := len(strings.Fields(s.Text()))
+		if s.Find(cartFormSelector).Length() > 0 {
+			// A shoppable post (a blog article with an add-to-cart form in it) is still an
+			// article; a product card is not. Keep it only with a headline and enough words
+			// outside the cart form.
+			if s.Find(articleHeadlineSelector).Length() == 0 {
+				return true
+			}
+			outside := s.Clone()
+			outside.Find(cartFormSelector).Remove()
+			n = len(strings.Fields(outside.Text()))
+		}
+		if n < minArticleWords {
+			return true
+		}
+		content, words = s, n
+		return false
+	})
+	if content == nil {
 		return 0, false
 	}
 	hasAuthor := doc.Find(`[rel="author"], [itemprop="author"], meta[property="article:author"]`).Length() > 0
-	hasDate := doc.Find(`time[datetime], meta[property="article:published_time"], meta[property="article:modified_time"]`).Length() > 0
+	hasDate := content.Find(`time[datetime]`).Length() > 0 ||
+		doc.Find(`meta[property="article:published_time"], meta[property="article:modified_time"]`).Length() > 0
 	if !hasAuthor && !hasDate {
 		return 0, false
 	}
 	return words, true
 }
 
-// findVideoEmbed returns the source of a native <video> element or a YouTube/Vimeo iframe
-// embed, if either is present.
+// findVideoEmbed returns the source of a native <video> a visitor can play, or of a
+// YouTube/Vimeo iframe embed that is not a background loop.
+//
+// A decorative hero video (<video autoplay muted loop>, Dawn's video section in background
+// mode, a Vimeo background=1 embed) earns no video rich result, so advising VideoObject for it
+// is wrong. A native <video> counts when it shows controls, or when it shows a poster and
+// neither autoplays muted nor loops.
 func findVideoEmbed(doc *goquery.Document) (string, bool) {
-	if v := doc.Find("video").First(); v.Length() > 0 {
-		if src, ok := v.Attr("src"); ok && src != "" {
-			return src, true
-		}
-		if src, ok := v.Find("source").First().Attr("src"); ok && src != "" {
-			return src, true
-		}
-		return "video", true
-	}
 	src, found := "", false
+	doc.Find("video").EachWithBreak(func(_ int, v *goquery.Selection) bool {
+		if decorativeVideo(v) {
+			return true
+		}
+		src, found = videoSource(v), true
+		return false
+	})
+	if found {
+		return src, true
+	}
 	doc.Find("iframe").EachWithBreak(func(_ int, s *goquery.Selection) bool {
 		iframeSrc, _ := s.Attr("src")
-		if videoHostRe.MatchString(iframeSrc) {
+		if iframeSrc == "" {
+			iframeSrc, _ = s.Attr("data-src")
+		}
+		if videoHostRe.MatchString(iframeSrc) && !backgroundEmbed(iframeSrc) {
 			src, found = iframeSrc, true
 			return false
 		}
 		return true
 	})
 	return src, found
+}
+
+// decorativeVideo reports whether a native <video> is page decoration rather than content: an
+// autoplaying muted clip without controls, a loop without controls, or a clip with neither
+// controls nor a poster. A product video that autoplays muted but shows controls is content.
+func decorativeVideo(v *goquery.Selection) bool {
+	has := func(attr string) bool { _, ok := v.Attr(attr); return ok }
+	if has("autoplay") && has("muted") && !has("controls") {
+		return true
+	}
+	if has("loop") && !has("controls") {
+		return true
+	}
+	return !has("controls") && !has("poster")
+}
+
+// videoSource returns the best evidence of which video a <video> plays: its src, its first
+// <source>, or its poster. A <video> with none of these is named by the attributes that made
+// it count, so the finding never carries the bare word "video".
+func videoSource(v *goquery.Selection) string {
+	for _, s := range []*goquery.Selection{v, v.Find("source").First()} {
+		for _, attr := range []string{"src", "data-src"} {
+			if src, ok := s.Attr(attr); ok && strings.TrimSpace(src) != "" {
+				return src
+			}
+		}
+	}
+	if poster, ok := v.Attr("poster"); ok && strings.TrimSpace(poster) != "" {
+		return "poster: " + poster
+	}
+	return "<video controls>"
+}
+
+// backgroundEmbed reports whether a YouTube/Vimeo embed URL is set up as a background loop:
+// Vimeo's background=1, or an autoplaying, muted, looping YouTube embed.
+func backgroundEmbed(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	q := u.Query()
+	if q.Get("background") == "1" {
+		return true
+	}
+	muted := q.Get("mute") == "1" || q.Get("muted") == "1"
+	return q.Get("autoplay") == "1" && muted && q.Get("loop") == "1"
 }

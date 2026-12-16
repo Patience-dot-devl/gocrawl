@@ -40,11 +40,11 @@ func (a Analyzer) AnalyzePage(_ context.Context, p *crawler.Page) ([]analyze.Iss
 		return nil, rec // the opportunity ranking still pools its inbound links by canonical
 	}
 	rec.checked = true
-	return a.analyzePage(p, &rec.roll, &rec.opp), rec
+	return a.analyzePage(p, rec), rec
 }
 
-// Finish replays every page's record in crawl order and reports the rollups and the ranked
-// opportunities.
+// Finish replays every page's record in crawl order and reports the rollups, the @id
+// references declared on no crawled page, and the ranked opportunities.
 func (a Analyzer) Finish(_ context.Context, result *crawler.Result, facts analyze.Facts) []analyze.Issue {
 	roll := newRollup()
 	opp := newOpportunities()
@@ -55,11 +55,13 @@ func (a Analyzer) Finish(_ context.Context, result *crawler.Result, facts analyz
 		}
 	}
 	issues := roll.issues(analyze.SiteBase(result))
+	issues = append(issues, unresolvedSiteWide(result, facts)...)
 	return append(issues, opp.issues(result, facts)...)
 }
 
-func (a Analyzer) analyzePage(p *crawler.Page, roll *rollRecorder, opp *oppRecorder) []analyze.Issue {
+func (a Analyzer) analyzePage(p *crawler.Page, rec *pageRecord) []analyze.Issue {
 	g, parseErrs := schemaorg.Parse(p.Doc)
+	roll, opp := &rec.roll, &rec.opp
 
 	var issues []analyze.Issue
 	for _, e := range parseErrs {
@@ -72,7 +74,7 @@ func (a Analyzer) analyzePage(p *crawler.Page, roll *rollRecorder, opp *oppRecor
 		})
 	}
 	issues = append(issues, requiredIssues(p, g, roll, opp)...)
-	issues = append(issues, integrityIssues(p, g, roll)...)
+	issues = append(issues, integrityIssues(p, g, rec)...)
 	issues = append(issues, candidateIssues(p, g, roll, opp)...)
 
 	// A page with no parsed nodes and no failed blocks has no JSON-LD at all. Checking the

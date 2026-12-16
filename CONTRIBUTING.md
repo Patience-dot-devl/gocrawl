@@ -32,10 +32,16 @@ type Analyzer interface {
 To add a check:
 
 1. Create a package under `internal/analyze/<yourcheck>/`.
-2. Implement the `Analyzer` interface. For per-page checks, use the
-   `analyze.EachPage(result, fn)` helper.
-3. Register it in `internal/runner/runner.go` (`BuildRegistry`).
-4. Add a unit test with an HTML fixture under `testdata/`.
+2. Implement `analyze.PageAnalyzer`, the streaming form of the interface: `AnalyzePage`
+   checks one page while the crawl still holds its body and DOM, and `Finish` runs the
+   cross-page checks once the crawl is done. A plain `Analyzer` still works, but keeps every
+   page's body in memory until the crawl ends. [`AGENTS.md`](AGENTS.md#streaming-analyzers-analyzepageanalyzer)
+   explains the contract.
+3. Add it to a section of the `full` preset in `internal/preset` (a test fails until you do),
+   and to any other preset it belongs in.
+4. Register it in `internal/runner/runner.go` (`BuildRegistry`).
+5. Add a unit test with an HTML fixture under `testdata/`, and document it with every issue
+   code in [`docs/analyzers.md`](docs/analyzers.md).
 
 That's it — no changes to the crawl engine are needed. This is exactly how the SEA analyzers
 (`utm` for UTM auditing, `tracking` for GTM/GA4/Meta-Pixel detection, `landing` for
@@ -53,9 +59,11 @@ new package private, so after the first image push, set the package's visibility
 its GitHub package settings, or `docker pull` needs a login. GitHub cannot make a public
 package private again. The release body is pulled straight from the tagged
 version's `## [x.y.z]` section in [`CHANGELOG.md`](CHANGELOG.md) — update the changelog before
-tagging, not after. There is no version string to bump in the code: GoReleaser and the
+tagging, not after. There is no version string to bump in the Go code: GoReleaser and the
 Docker build stamp the tag into `main.version` with `-ldflags`, and a `go install ...@vX.Y.Z`
-binary reads the version from the module's build info. To cut a release:
+binary reads the version from the module's build info. The one version string to bump by hand
+is `version` in [`plugins/gocrawl/.claude-plugin/plugin.json`](plugins/gocrawl/.claude-plugin/plugin.json):
+Claude Code only offers a plugin update when it changes. To cut a release:
 
 ```sh
 git tag vX.Y.Z

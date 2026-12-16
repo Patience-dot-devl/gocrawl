@@ -39,7 +39,8 @@ deliver the file. You do not write the report yourself.
   | full audit, everything, "complete" report | `full` |
 
   If it's ambiguous, use `seo` and say so in one line. Several presets mean one crawl per preset.
-  `full` runs active WordPress security probes; use it only when the user asks for everything.
+  `full` runs active WordPress security probes and a Shopify `/products.json` probe; use it only
+  when the user asks for everything.
 - **Output**: if they say **PDF**, produce a PDF. Otherwise produce the styled HTML report and,
   if an `Artifact` tool is available, publish it as an artifact. They may ask for both.
 
@@ -83,9 +84,10 @@ at the first that works. Check with `gocrawl presets` after each one.
    `gh release download --repo Patience-dot-devl/gocrawl --pattern "*_linux_amd64.tar.gz"`.
    Extract it and use `./gocrawl`.
 5. **Docker**, as a last resort. The image has no browser, so it can write the HTML report but
-   not the PDF:
+   not the PDF. There is no `latest` tag while every release is a pre-release: use the newest
+   release's version, such as `1.0.0-beta.4`:
    ```bash
-   docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/reports:/reports" ghcr.io/patience-dot-devl/gocrawl:latest crawl <url> --preset <preset> --format json -o /reports/<name>.json
+   docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/reports:/reports" ghcr.io/patience-dot-devl/gocrawl:<version> crawl <url> --preset <preset> --format json -o /reports/<name>.json
    ```
 
 If none of these work, stop and tell the user (see Hard rules). Installing gocrawl mid-session

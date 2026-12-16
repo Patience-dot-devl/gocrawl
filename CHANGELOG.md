@@ -6,6 +6,84 @@ All notable changes to `gocrawl` are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- A saved crawl (`gocrawl crawl --save`, or **Save** in the web UI) also keeps a crawl
+  database: a SQLite file next to the JSON report (`<store>/<host>/<timestamp>.db`) with one
+  row per page (status, depth, timing, title, meta description, canonical, indexability, word
+  count, content hash, inbound links), its redirects and links, the report's issues and the
+  crawl's settings, without credentials. It is written while the crawl runs and can be opened
+  with any SQLite client. The JSON report is unchanged and stays the format `history`,
+  `compare` and `render` read. This is the first step of the crawl database (stage 2 of the
+  disk-backed crawl data work); the stripped binary grows by about 4 MB (19.3 MB to 23.3 MB)
+  for the pure-Go SQLite driver.
+- Custom extraction: the new `extract` analyzer runs your own CSS-selector and regex rules
+  (`extract.rules` in YAML, `--extract NAME=KIND:EXPR` on the CLI) on every 2xx HTML page. The
+  values appear per URL in a new `extractions` field of the JSON report, an Extraction tab in
+  the HTML report, and a wide CSV written with `--extract-csv` (also on `gocrawl render`). A
+  rule marked `required` or `forbidden` reports `extract-missing` / `extract-forbidden` on
+  pages where it finds nothing / something. XPath, and rules in the MCP server and web API,
+  come later.
+
+### Changed
+
+- `shopify-flat-variant-product` is now one site-wide finding with `pages`, `examples`, the
+  largest `variants` count and the sorted `sources`, counted once per canonical product.
+  Shopify's own `| structured_data` filter makes it true of every product page, so it used to
+  repeat once per product. `gocrawl compare` against an earlier report re-keys it once.
+- `botwall-captcha-widget` is now one site-wide finding with `pages` and `examples`, instead of
+  one per page for a sitewide newsletter or contact form.
+- A stub `ItemList` (no `itemListElement`) is reported once for the site under
+  `structured-missing-required`, instead of on every collection page.
+- `structured-unresolved-id` resolves `@id` references across the whole crawl: an
+  `Organization` declared on the homepage and referenced from other pages is no longer reported
+  on each of them.
+- Rewrote the explanations of `structured-missing-required`, `structured-missing-merchant`,
+  `shopify-flat-variant-product`, `structured-none` and the four `structured-*-candidate` codes
+  so each says what to change and, on Shopify, where.
+- `docs/configuration.md` explains how to reach product pages on a large store with
+  `--from-sitemap --include '/products/'` or a `/collections/all` seed, and the specialized
+  checks' description and the example config now name the Shopify `/products.json` probe.
+- The Claude Code plugin's version now follows the gocrawl release (`1.0.0-beta.4`), so Claude
+  Code offers the update; it stayed pinned at `0.1.0` before. The release steps in
+  `CONTRIBUTING.md` now include bumping it.
+- The `site-report` skill no longer suggests the Docker `latest` tag, which doesn't exist while
+  every release is a pre-release.
+- Documentation brought up to date with the code: every config key has a `GOCRAWL_*`
+  environment variable (the configuration guide said only some did); `--save` / `--store-dir`
+  are in the options table; the `audit` and `pdf` formats, the MCP `audit` / `list_presets`
+  tools and the beta.4 features are in the README, architecture guide and roadmap; the issue
+  codes in the output and MCP examples are the real ones; the Docker examples use a version
+  tag; and a dozen smaller corrections to the analyzer, MCP, web API and redirect-check
+  references.
+
+### Fixed
+
+- `structured-video-candidate` no longer fires on decorative video (an autoplaying muted hero
+  clip or a loop without controls, a background YouTube/Vimeo embed), and names the video by its
+  source or poster instead of the word "video".
+- `structured-article-candidate` no longer picks a product card wrapped in `<article>` (a
+  shoppable blog post with a headline still counts), and a
+  `<time>` in a sitewide announcement bar no longer counts as the article's date.
+- `shopify-single-offer-range` was silent on Dawn and most modern themes, which emit no
+  `ProductJson` script. It now also reads Dawn's variant-picker JSON and the ShopifyAnalytics
+  product data Shopify adds to every storefront, and names the source in `price_source`.
+- `shopify-schema-client-injected` no longer fires on `/pages/*` and policy pages; it checks
+  product, collection and article pages, the ones SEO apps write schema for.
+- `shopify-indexable-facet` now also flags a sorted or filtered collection canonicalised to a
+  different collection or to a URL that keeps a facet parameter, and gives
+  `canonical_should_be`.
+- `shopify-schema-app-conflict` now sees SEO apps outside its built-in list when their JSON-LD
+  sits in a Shopify app block. Such an app is named by its extension handle, one source per
+  extension UUID, so one app's several extensions never conflict with each other.
+- A reCAPTCHA protecting a sitewide newsletter form no longer reads as a bot wall
+  (`botwall-challenge`) on short pages such as policy pages.
+
+### Security
+
+- Build with Go 1.27.5 and `golang.org/x/net` v0.64.0, which fix GO-2026-7037, -7038, -7039,
+  -7049, -7051 and -7052 in `net/http`, HTTP/2, `mime/multipart` and `encoding/json`.
+
 ## [1.0.0-beta.4] - 2026-12-09
 
 ### Added

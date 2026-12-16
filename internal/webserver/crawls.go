@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"sort"
 
+	"github.com/Patience-dot-devl/gocrawl/internal/crawldb"
 	"github.com/Patience-dot-devl/gocrawl/internal/crawlrequest"
 	"github.com/Patience-dot-devl/gocrawl/internal/report"
 	"github.com/Patience-dot-devl/gocrawl/internal/runner"
@@ -88,13 +89,27 @@ func (s *Server) handleStartCrawl(w http.ResponseWriter, r *http.Request) {
 
 	go func() {
 		defer cancel()
-		rep, runErr := runner.Run(ctx, cfg, seed, s.crawlRunOptions(job.ID, ctl)...)
+		// A saved crawl also keeps its crawl database. It is an extra: when it cannot be
+		// written, the crawl and its report go ahead without it.
+		var db *crawldb.DB
+		if req.Save {
+			db, _ = s.store.CreateCrawlDB(seed)
+		}
+		runOpts := append(s.crawlRunOptions(job.ID, ctl), runner.WithCrawlDB(db, s.version))
+		rep, runErr := runner.Run(ctx, cfg, seed, runOpts...)
 		// Save before finishing, so a poller that sees the job finish also sees it persisted.
 		var storeID string
 		if runErr == nil && req.Save {
 			if id, saveErr := s.store.Save(rep); saveErr == nil {
 				storeID = id
+				if db != nil {
+					_, _ = s.store.AttachCrawlDB(id, db) // deletes the database itself on failure
+					db = nil
+				}
 			}
+		}
+		if db != nil {
+			_ = db.Remove()
 		}
 		s.crawls.finish(job.ID, runErr, func(d *crawlJob) {
 			d.Report = rep

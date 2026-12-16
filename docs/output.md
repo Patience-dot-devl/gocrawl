@@ -1,12 +1,12 @@
 ---
 id: "output"
 title: "Output / report"
-scope: "The JSON, CSV, and HTML report formats — `Report`, `Summary`, `Issue` — with examples."
+scope: "The JSON, CSV, HTML, audit, and PDF report formats — `Report`, `Summary`, `Issue` — with examples."
 topic: "reference"
 status: "current"
 superseded_by: []
-updated: 2026-12-09
-depends_on: ["mcp.md", "analyzers.md", "storage.md", "configuration.md", "presets.md"]
+updated: 2026-12-16
+depends_on: ["mcp.md", "presets.md", "configuration.md", "analyzers.md", "storage.md"]
 sources: ["../internal/report/report.go", "../internal/sitemapgen", "../internal/analyze/analyze.go", "../internal/crawler/types.go", "../internal/htmlarchive/htmlarchive.go"]
 ---
 # Output / report reference
@@ -80,10 +80,13 @@ The top-level [`Report`](../internal/report/report.go):
 | `started_at` | string | Crawl start time, RFC 3339 (e.g. `2026-06-09T10:00:00Z`). |
 | `finished_at` | string | Crawl finish time, RFC 3339. |
 | `pages_crawled` | int | Number of pages fetched. |
+| `preset` | string | The [report preset](presets.md) the crawl ran under. Omitted when none. |
+| `analyzers` | array | The analyzers that ran, in run order. Omitted when empty (older reports predate it). |
 | `summary` | object | Aggregated counts — see [Summary](#summary). |
 | `issues` | array | Every [Issue](#issue) emitted by the analyzers. |
 | `notes` | array | Advisories about the run itself (e.g. analyzers skipped because `strip_query` is on, or [partial coverage](#coverage)), not page findings. Omitted when empty. |
 | `coverage` | object | Whether the crawl reached every in-scope URL it found — see [Coverage](#coverage). Omitted only when re-rendering an older report that predates the field. |
+| `extractions` | object | The values your [custom extraction rules](configuration.md#custom-extraction) pulled out of each page — see [Extracted values](#extracted-values). Omitted when the crawl ran no rules. |
 | `site_map` | object | The crawled site as a tree (the same structure the HTML Site map tab draws), with issues attached to each page node. Serialized so a JSON report is a complete artifact that [`gocrawl render`](#re-rendering-a-saved-report) can turn back into HTML without recrawling. Omitted when empty. |
 
 ### Summary
@@ -162,7 +165,7 @@ A first Ctrl-C during `gocrawl crawl` cancels the crawl gracefully and still wri
 was fetched so far as a report with `interrupted: true`, rather than losing everything; a
 second Ctrl-C falls through to the OS default (immediate termination) if the crawl is slow to
 unwind. `--max-duration` (e.g. `--max-duration 90m`) stops the crawl the same way once its
-wall-clock budget elapses, reported as `duration_limit_reached: true`.
+budget of active crawl time elapses, reported as `duration_limit_reached: true`.
 
 When `complete` is false, a `notes` entry spells out what happened (which limit was hit, or
 that the crawl was interrupted) and how to get full coverage, and the **HTML report shows a
@@ -192,7 +195,7 @@ budget (500) is below the sitemap total (1,240); this crawl covered at most 40% 
       "analyzer": "redirects",
       "url": "https://example.com/old",
       "severity": "info",
-      "code": "redirect",
+      "code": "http-redirect",
       "message": "Page redirects",
       "data": { "to": "https://example.com/new", "status": 301 }
     },
@@ -200,7 +203,7 @@ budget (500) is below the sitemap total (1,240); this crawl covered at most 40% 
       "analyzer": "seo",
       "url": "https://example.com/about",
       "severity": "warning",
-      "code": "long-title",
+      "code": "seo-long-title",
       "message": "Title may be truncated in SERPs",
       "data": { "length": 73, "title": "About our company — …" }
     }
@@ -224,12 +227,13 @@ with a header row. Columns, in order:
 | `data` | The issue's `data` map, JSON-encoded into a single cell (empty if none). |
 
 The summary block is **not** included in CSV output — only the issue rows. Use JSON if you
-need the aggregated counts.
+need the aggregated counts. A cell that starts with `=`, `+`, `-` or `@` gets a leading `'`,
+so a spreadsheet app reads crawled text as text, not as a formula.
 
 ```csv
 analyzer,severity,code,url,message,data
-redirects,info,redirect,https://example.com/old,Page redirects,"{""status"":301,""to"":""https://example.com/new""}"
-seo,warning,long-title,https://example.com/about,Title may be truncated in SERPs,"{""length"":73,""title"":""About our company — …""}"
+redirects,info,http-redirect,https://example.com/old,Page redirects,"{""status"":301,""to"":""https://example.com/new""}"
+seo,warning,seo-long-title,https://example.com/about,Title may be truncated in SERPs,"{""length"":73,""title"":""About our company — …""}"
 ```
 
 ## HTML report
@@ -301,12 +305,49 @@ gocrawl render latest --out report.html                              # and rende
 ```
 
 Flags mirror `crawl`'s output flags: `--out`/`-o` (default stdout), `--format`/`-f` (default
-`html`; also `json`, `csv`, `audit`, `pdf`), and `--sitemap`; `--preset`/`-p` draws an `audit` or
+`html`; also `json`, `csv`, `audit`, `pdf`), `--sitemap`, and `--extract-csv` (the
+[extracted values](#extracted-values) as CSV); `--preset`/`-p` draws an `audit` or
 `pdf` report with another [preset](presets.md); `--store-dir` selects a non-default store when
 resolving a crawl ID.
 Because the JSON report carries the [`site_map`](#json-schema) tree, the HTML **Site map** tab
 is reproduced too. Only the page bodies aren't stored (see below), so re-rendering can't run
 new analyzers — for that, recrawl.
+
+## Extracted values
+
+When the crawl runs [custom extraction rules](configuration.md#custom-extraction), the values
+they found are report data, not findings, so they are kept apart from `issues`. Only a rule's
+`required` / `forbidden` assertion produces issues (`extract-missing`, `extract-forbidden`; see
+the [`extract` analyzer](analyzers.md#extract--custom-extraction-rules)).
+
+In JSON, the top-level `extractions` object holds `rules` (each rule's `name`, `type`, `expr`,
+`value`, and `attribute`, `group`, `source`, `urls`, `required`, `forbidden` when set) and
+`pages`: one entry per page at least one rule ran on, in crawl order, including pages where
+every rule found nothing. `values` maps a rule name to the values it kept on that page; a rule
+that found nothing has no key. Count rules give a one-element array holding the count as a
+string, or `10000+` when a regex count reached its cap. `truncated` is `true` when a value was
+cut at 1,000 characters, matches beyond the rule's `limit` were dropped, or a regex count was
+capped.
+
+```json
+"extractions": {
+  "rules": [
+    {"name": "price", "type": "css", "expr": "[itemprop=price]", "value": "attr", "attribute": "content"},
+    {"name": "gtm", "type": "regex", "expr": "GTM-[A-Z0-9]{4,8}", "value": "match"}
+  ],
+  "pages": [
+    {"url": "https://example.com/products/tee", "values": {"price": ["19.95"], "gtm": ["GTM-ABC123"]}},
+    {"url": "https://example.com/about", "values": {"gtm": ["GTM-ABC123"]}}
+  ]
+}
+```
+
+The HTML report draws them in an **Extraction** tab: the rules, then a table with one row per
+page and one column per rule. `--extract-csv PATH` (`output.extract_csv`) writes the same table
+as a CSV: a `url` column, one column per rule — numbered (`price 1`, `price 2`, …) for a rule
+that kept several values on some page — and a `truncated` column. Cells starting with `=`,
+`+`, `-` or `@` get a leading `'`, as in the issue CSV. `--format csv` itself stays one row per
+issue. The audit and PDF reports do not show the values.
 
 ## What is (and isn't) in the report
 

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Patience-dot-devl/gocrawl/internal/analyze"
+	"github.com/Patience-dot-devl/gocrawl/internal/analyze/extract"
 	"github.com/Patience-dot-devl/gocrawl/internal/preset"
 )
 
@@ -174,10 +175,20 @@ func BuildAudit(r *Report, p preset.Preset) *Audit {
 	for _, an := range r.Analyzers {
 		ran[an] = true
 	}
+	// A report without an analyzer list predates that field, so every analyzer counts as run.
+	// extract is the exception: it checks something only when the crawl ran extraction rules,
+	// which the report's extractions say, so an empty "Custom extraction" section is not scored.
+	legacy := len(r.Analyzers) == 0
+	checked := func(an string) bool {
+		if an == extract.Name {
+			return r.Extractions != nil
+		}
+		return legacy || ran[an]
+	}
 	for _, s := range p.Sections {
-		sec := AuditSection{ID: s.ID, Title: s.Title, Intro: s.Intro, Checked: len(r.Analyzers) == 0}
+		sec := AuditSection{ID: s.ID, Title: s.Title, Intro: s.Intro}
 		for _, an := range s.Analyzers {
-			if ran[an] {
+			if checked(an) {
 				sec.Checked = true
 			}
 		}

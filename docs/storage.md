@@ -5,8 +5,8 @@ scope: "Saving crawls (`--save`), listing them (`gocrawl history`), and diffing 
 topic: "reference"
 status: "current"
 superseded_by: []
-updated: 2026-09-17
-depends_on: ["output.md", "configuration.md"]
+updated: 2026-12-16
+depends_on: ["output.md", "superpowers/plans/2026-12-16-crawl-database-stage-2.md", "configuration.md"]
 sources: []
 ---
 # Crawl storage & comparison
@@ -39,7 +39,47 @@ start time, in UTC.
 ```sh
 gocrawl crawl https://example.com --save
 # → Saved crawl example.com/20260630T120000Z
+# → Saved crawl database ~/.gocrawl/crawls/example.com/20260630T120000Z.db
 ```
+
+### The crawl database
+
+A saved crawl also keeps its **crawl database**: `<root>/<host>/<timestamp>.db`, next to the
+JSON report and under the same ID. It is a SQLite file, written while the crawl runs, with
+these tables:
+
+| Table | Holds |
+| --- | --- |
+| `crawl` | One row: seed, preset, start and finish time, scope and politeness settings, analyzers, coverage, notes, the gocrawl version and the schema version |
+| `pages` | One row per fetched URL, in crawl order (`seq`): requested and final URL, status, depth, referrer, content type, response time, fetch time, error, title, meta description, canonical, indexable, word count, content hash, inbound internal links |
+| `redirects` | The hops of each page's redirect chain |
+| `links` | Each page's outbound links: URL, anchor, `rel`, nofollow, external |
+| `issues` | The report's issues in report order, each linked to the crawled page its URL names (`page_seq`, null when none) |
+
+Open it with any SQLite client, for example:
+
+```sh
+sqlite3 ~/.gocrawl/crawls/example.com/20260630T120000Z.db \
+  "SELECT final_url, word_count, inlinks FROM pages WHERE html AND indexable ORDER BY inlinks LIMIT 20"
+```
+
+- **The JSON report stays the contract.** `history`, `compare` and `render` read the JSON
+  report; nothing in gocrawl reads the database back yet. Its schema can still change until
+  [stage 2](superpowers/plans/2026-12-16-crawl-database-stage-2.md) is done; the file records
+  its version (`PRAGMA user_version`).
+- **No credentials.** The `crawl` row lists scope settings one by one; Basic Auth, cookies,
+  extra headers and proxy URLs are never written. Page bodies are not stored either.
+- **While the crawl runs** the file is `<root>/<host>/inprogress-<random>.db`, renamed when the
+  report is saved. A crawl that is killed leaves that file behind, readable up to its last
+  committed batch; delete it when you no longer need it.
+- **When it cannot be written** (a full disk, say), the crawl and its report go ahead without
+  it: gocrawl prints a warning and deletes the partial file. The same happens when a SQLite
+  client still has the in-progress file open as the crawl ends, because the last writes may
+  then exist only in its `-wal` file: close the client before the crawl finishes. A saved
+  database is one file, without `-wal` or `-shm` beside it.
+- **Two crawls of one host started in the same second** share an ID. The second crawl's report
+  replaces the first's, as before, but its database is not saved, so a report is never paired
+  with another crawl's database.
 
 ## Listing crawls — `gocrawl history`
 

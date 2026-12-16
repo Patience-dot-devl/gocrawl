@@ -113,18 +113,21 @@ output:
   # Also save every crawled HTML page (gzipped, with an index) to this directory as it is
   # fetched, for later analysis without recrawling. Must not hold another crawl's HTML.
   save_html: ""
+  # Also write the values of the extract rules below to this CSV: one row per page, one
+  # column per rule.
+  extract_csv: ""
 
 analyzers:
   # If "enabled" is non-empty, only those analyzers run. Otherwise all run except those
   # listed in "disabled". Names: seo, redirects, links, robots, sitemap, structured, perf,
   # images, urls, security, pagination, hreflang, amp, duplicates, content, botwall,
   # wordpress, shopify, the SEA analyzers utm, tracking, datalayer, landing, consent, and the
-  # AI-search analyzers aeo, geo.
+  # AI-search analyzers aeo, geo, and extract (custom extraction, below).
   enabled: []
   disabled: []
   # Turn on the opt-in specialized checks (off by default): the lower-confidence AI-search
-  # heuristics (aeo-no-answer-lead, geo-low-quotable-density) and the WordPress
-  # security-endpoint probes.
+  # heuristics (aeo-no-answer-lead, geo-low-quotable-density), the WordPress
+  # security-endpoint probes, and the Shopify /products.json probe.
   specialized: false
   # Turn on the opt-in security audit (off by default): TLS protocol and certificate checks,
   # Set-Cookie attribute hygiene, and response-header policy. Passive — it reads the crawl's
@@ -137,6 +140,32 @@ analyzers:
   # one HEAD request per distinct URL, rate-limited and obeying each host's robots.txt, but it
   # does send requests to other sites.
   check_external: false
+
+# Custom extraction: your own CSS-selector and regex rules, run on every 2xx HTML page. The
+# values appear per URL in the report (JSON "extractions", the HTML report's Extraction tab,
+# output.extract_csv). required / forbidden turn a rule into a check that reports pages where
+# it found nothing / something. At most 100 rules. --extract NAME=KIND:EXPR adds rules too.
+extract:
+  rules: []
+  # - name: price                # letters, digits, '-' and '_'
+  #   type: css                  # css or regex
+  #   expr: "[itemprop=price]"
+  #   value: attr                # css: text (default), html, attr, count; regex: match (default), count
+  #   attribute: content         # for value: attr
+  #   limit: 10                  # values kept per page (1-100)
+  #   urls: "/products/"         # only on pages whose URL matches this regex
+  #   source: rendered           # rendered (default) or raw: with --render headless, the HTML
+  #                              # as served, before JavaScript
+  #   required: true             # report pages where the rule finds nothing
+  #   severity: warning          # info, warning (default) or error
+  # - name: sku
+  #   type: regex
+  #   expr: '"sku":\s*"([^"]+)"'
+  #   group: 1                   # capture group; default 1 if the pattern has one, else 0
+  # - name: old-checkout-links
+  #   type: css
+  #   expr: 'a[href*="/checkout-v1/"]'
+  #   forbidden: true            # report pages where the rule finds anything
 
 store:
   # Where 'gocrawl crawl --save' writes crawls and where 'gocrawl history' / 'gocrawl

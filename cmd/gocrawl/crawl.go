@@ -10,6 +10,7 @@ import (
 
 	"github.com/Patience-dot-devl/gocrawl/internal/atomicfile"
 	"github.com/Patience-dot-devl/gocrawl/internal/config"
+	"github.com/Patience-dot-devl/gocrawl/internal/crawldb"
 	"github.com/Patience-dot-devl/gocrawl/internal/crawler"
 	"github.com/Patience-dot-devl/gocrawl/internal/preset"
 	"github.com/Patience-dot-devl/gocrawl/internal/report"
@@ -35,6 +36,8 @@ func newCrawlCmd() *cobra.Command {
 	f.StringP("format", "f", "", "output format: json, csv, html, audit (styled report), or pdf (styled report; needs Chrome/Chromium)")
 	f.StringP("preset", "p", "", "report preset: seo, geo, site-health, sea, or full (see `gocrawl presets`); picks the analyzers and shapes the audit/pdf report")
 	f.String("sitemap", "", "also write a standard sitemap.xml of crawled pages to this path")
+	f.StringArray("extract", nil, "custom extraction rule NAME=KIND:EXPR (repeatable); KIND is css, css@ATTR, css-html, css-count, regex or regex-count, e.g. --extract 'h1=css:h1'")
+	f.String("extract-csv", "", "also write the custom extraction values to this path as a CSV (one row per page, one column per rule)")
 	f.String("list", "", "list mode: crawl only the URLs in this file (one per line, # for comments; - reads stdin) and follow no links")
 	f.Bool("from-sitemap", false, "list mode: crawl only the URLs in the site's sitemap and follow no links")
 	f.String("fail-on", "", "exit with a non-zero status, after writing the report, if any issue is at or above this severity: error, warning, or info")
@@ -90,6 +93,14 @@ func runCrawl(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	applyFlagOverrides(cmd, &cfg)
+	rules, _ := cmd.Flags().GetStringArray("extract")
+	for _, r := range rules {
+		rule, err := config.ParseExtractFlag(r)
+		if err != nil {
+			return err
+		}
+		cfg.Extract.Rules = append(cfg.Extract.Rules, rule)
+	}
 	if path, _ := cmd.Flags().GetString("list"); path != "" {
 		urls, err := readURLList(path, cmd.InOrStdin())
 		if err != nil {
@@ -115,7 +126,27 @@ func runCrawl(cmd *cobra.Command, args []string) error {
 		cfg.Crawl.BasicAuth = user + ":" + pass
 	}
 
-	rep, err := runner.Run(cmd.Context(), cfg, seed)
+	// --save also keeps the crawl database (internal/crawldb), written while the crawl runs. It
+	// is an extra: when it cannot be written, the crawl and its report go ahead without it.
+	save, _ := cmd.Flags().GetBool("save")
+	var (
+		st *store.Store
+		db *crawldb.DB
+	)
+	if save {
+		st = store.New(cfg.Store.Dir)
+		if db, err = st.CreateCrawlDB(seed); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: not writing a crawl database: %v\n", err)
+			db = nil
+		}
+	}
+	defer func() {
+		if db != nil {
+			_ = db.Remove() // not handed to the store: the crawl or its save failed
+		}
+	}()
+
+	rep, err := runner.Run(cmd.Context(), cfg, seed, runner.WithCrawlDB(db, resolveVersion()))
 	if err != nil {
 		return err
 	}
@@ -123,12 +154,21 @@ func runCrawl(cmd *cobra.Command, args []string) error {
 	if err := writeReport(cfg, rep); err != nil {
 		return err
 	}
-	if save, _ := cmd.Flags().GetBool("save"); save {
-		id, err := store.New(cfg.Store.Dir).Save(rep)
+	if save {
+		id, err := st.Save(rep)
 		if err != nil {
 			return fmt.Errorf("saving crawl to store: %w", err)
 		}
 		fmt.Fprintf(os.Stderr, "Saved crawl %s\n", id)
+		if db != nil {
+			attached := db
+			db = nil
+			if path, err := st.AttachCrawlDB(id, attached); err != nil {
+				fmt.Fprintf(os.Stderr, "warning: crawl database not saved: %v\n", err)
+			} else {
+				fmt.Fprintf(os.Stderr, "Saved crawl database %s\n", path)
+			}
+		}
 	}
 	for _, note := range rep.Notes {
 		fmt.Fprintln(os.Stderr, "note:", note)
@@ -221,6 +261,9 @@ func applyFlagOverrides(cmd *cobra.Command, cfg *config.Config) {
 	}
 	if f.Changed("sitemap") {
 		cfg.Output.SitemapPath, _ = f.GetString("sitemap")
+	}
+	if f.Changed("extract-csv") {
+		cfg.Output.ExtractCSV, _ = f.GetString("extract-csv")
 	}
 	if f.Changed("from-sitemap") {
 		cfg.Crawl.FromSitemap, _ = f.GetBool("from-sitemap")

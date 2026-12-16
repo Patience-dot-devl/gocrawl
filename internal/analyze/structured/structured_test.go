@@ -2,6 +2,8 @@ package structured_test
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -439,5 +441,83 @@ func TestStructuredBareOfferNoLongerRequired(t *testing.T) {
 	</script></head><body></body></html>`)
 	if _, ok := find(structured.New().Analyze(context.Background(), res), "structured-missing-required"); ok {
 		t.Error("a bare top-level Offer is no longer checked for required fields")
+	}
+}
+
+// fixturePage loads testdata/candidates/<name> as a one-page crawl.
+func fixturePage(t *testing.T, name string) *crawler.Result {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", "candidates", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return page(t, string(b))
+}
+
+// TestVideoCandidateIgnoresDecorativeVideo: an autoplaying muted hero loop, a loop without
+// controls, a Vimeo background=1 embed and an autoplaying muted looping YouTube embed are page
+// decoration and earn no video rich result, so none of them suggests VideoObject.
+func TestVideoCandidateIgnoresDecorativeVideo(t *testing.T) {
+	if is, ok := find(structured.New().Analyze(context.Background(), fixturePage(t, "hero-video.html")), "structured-video-candidate"); ok {
+		t.Errorf("did not expect structured-video-candidate for decorative video, got %v", is.Data)
+	}
+}
+
+// TestVideoCandidateKeepsPlayableVideo: a <video controls> on the same page as a hero loop is
+// still reported, and its evidence is the video's own source, never the bare word "video".
+func TestVideoCandidateKeepsPlayableVideo(t *testing.T) {
+	is, ok := find(structured.New().Analyze(context.Background(), fixturePage(t, "content-video.html")), "structured-video-candidate")
+	if !ok {
+		t.Fatal("expected structured-video-candidate for a <video controls>")
+	}
+	if is.Data["src"] != "https://cdn.shop.test/wash.mp4" {
+		t.Errorf("src = %v, want the <source> URL", is.Data["src"])
+	}
+}
+
+// TestVideoCandidateEvidenceWithoutSource: a playable <video> with no src anywhere is named by
+// its poster rather than the literal word "video".
+func TestVideoCandidateEvidenceWithoutSource(t *testing.T) {
+	res := page(t, `<html><body><video controls poster="/p.jpg"></video></body></html>`)
+	is, ok := find(structured.New().Analyze(context.Background(), res), "structured-video-candidate")
+	if !ok {
+		t.Fatal("expected structured-video-candidate")
+	}
+	if is.Data["src"] != "poster: /p.jpg" {
+		t.Errorf("src = %v, want the poster", is.Data["src"])
+	}
+}
+
+// TestArticleCandidateIgnoresProductCards: a product card wrapped in <article> (it posts to
+// /cart/add) is not an article, and a <time> in a sitewide announcement bar does not date the
+// collection intro that follows it.
+func TestArticleCandidateIgnoresProductCards(t *testing.T) {
+	if is, ok := find(structured.New().Analyze(context.Background(), fixturePage(t, "product-cards.html")), "structured-article-candidate"); ok {
+		t.Errorf("did not expect structured-article-candidate on a product grid, got %v", is.Data)
+	}
+}
+
+// TestArticleCandidateSkipsCardForRealArticle: a page whose first <article> is a product card
+// and whose second is a dated blog post still reports the blog post.
+func TestArticleCandidateSkipsCardForRealArticle(t *testing.T) {
+	if _, ok := find(structured.New().Analyze(context.Background(), fixturePage(t, "blog-article.html")), "structured-article-candidate"); !ok {
+		t.Error("expected structured-article-candidate for the dated blog article")
+	}
+}
+
+// TestArticleCandidateKeepsShoppablePost: a blog post with a headline, a date and enough words
+// of its own is still an article when it embeds an add-to-cart form for a featured product.
+func TestArticleCandidateKeepsShoppablePost(t *testing.T) {
+	if _, ok := find(structured.New().Analyze(context.Background(), fixturePage(t, "shoppable-post.html")), "structured-article-candidate"); !ok {
+		t.Error("expected structured-article-candidate for a shoppable blog post")
+	}
+}
+
+// TestVideoCandidateKeepsAutoplayingVideoWithControls: a product video that autoplays muted but
+// shows controls is content a visitor can play, not decoration.
+func TestVideoCandidateKeepsAutoplayingVideoWithControls(t *testing.T) {
+	res := page(t, `<html><body><video controls autoplay muted playsinline src="https://cdn.shop.test/demo.mp4"></video></body></html>`)
+	if _, ok := find(structured.New().Analyze(context.Background(), res), "structured-video-candidate"); !ok {
+		t.Error("expected structured-video-candidate for <video controls autoplay muted>")
 	}
 }

@@ -5,8 +5,8 @@ scope: "What's shipped (incl. the SEA and AI-search analyzers), what's in progre
 topic: "reference"
 status: "current"
 superseded_by: []
-updated: 2026-12-03
-depends_on: ["analyzers.md", "architecture.md", "output.md", "mcp.md", "configuration.md", "web.md", "redirect-check.md", "superpowers/specs/2026-11-26-disk-backed-crawl-data-design.md"]
+updated: 2026-12-16
+depends_on: ["analyzers.md", "architecture.md", "output.md", "mcp.md", "configuration.md", "web.md", "redirect-check.md", "presets.md", "superpowers/specs/2026-12-16-custom-extraction-design.md", "storage.md", "superpowers/specs/2026-11-26-disk-backed-crawl-data-design.md", "superpowers/plans/2026-12-16-crawl-database-stage-2.md"]
 sources: ["../internal/crawler", "../internal/store", "../internal/diff", "../internal/sitemapgen"]
 ---
 # Feature roadmap
@@ -28,11 +28,11 @@ The current baseline. Everything here works today.
 - **Scope & politeness controls** — `robots.txt` compliance, rate limiting,
   include/exclude URL regexes, subdomain and external-link toggles, custom User-Agent.
 - **Redirect capture** — full redirect chains recorded per page, with loop detection.
-- **Twenty-five analyzers** — the SEO/technical set `seo`, `redirects`, `links`, `robots`,
+- **Twenty-six analyzers** — the SEO/technical set `seo`, `redirects`, `links`, `robots`,
   `sitemap`, `structured`, `perf`, the content & technical breadth set `images`, `urls`,
   `security`, `pagination`, `hreflang`, `amp`, `duplicates`, `content`, `botwall`, the
   CMS-specific `wordpress` and `shopify`, the SEA set `utm`, `tracking`, `datalayer`,
-  `landing`, `consent`, and the AI-search set `aeo`, `geo`.
+  `landing`, `consent`, the AI-search set `aeo`, `geo`, and `extract` (custom extraction).
   See the [Analyzer reference](analyzers.md).
 - **Screaming Frog parity — tier 1** — image alt/dimension checks (`images`), URL hygiene
   (`urls`), security headers and insecure forms (`security`), `rel=next/prev` pagination
@@ -65,13 +65,14 @@ The current baseline. Everything here works today.
 [chromedp]: https://github.com/chromedp/chromedp
 - **SEA analyzers** — UTM-parameter auditing (`utm`), tracking-pixel / GTM / GA4 / Meta-Pixel
   detection (`tracking`), and landing-page relevance (`landing`). Each was added as a new
-  `analyze.Analyzer` with **no changes to the crawl engine** — the worked example for the
+  analyzer with **no changes to the crawl engine** — the worked example for the
   analyzer architecture (see [Architecture](architecture.md#adding-an-analyzer)).
 - **JSON, CSV & HTML reports** — JSON (default) and CSV for tooling, plus a self-contained
-  HTML page (inline CSS, no JS, no external assets) for sharing as an artifact. See the
+  HTML page (inline CSS and a small inline script, no external assets) for sharing as an
+  artifact. See the
   [Output reference](output.md).
-- **MCP server** — drive crawls from agentic tools via the `crawl` and `list_analyzers`
-  tools. See the [MCP guide](mcp.md).
+- **MCP server** — drive crawls from agentic tools via the `crawl`, `audit`, `list_presets`
+  and `list_analyzers` tools. See the [MCP guide](mcp.md).
 - **Layered configuration** — defaults → YAML → env → flags, with `gocrawl init` to
   scaffold a config. See the [Configuration reference](configuration.md).
 - **Persistent crawl storage** — `gocrawl crawl --save` writes a crawl to an on-disk store
@@ -96,7 +97,21 @@ The current baseline. Everything here works today.
 - **Redirect-rule checks** — `gocrawl check-redirects` verifies a redirect-rule CSV export
   against the live site and its `sitemap.xml`. See [Redirect check](redirect-check.md).
 - **Re-rendering saved crawls** — `gocrawl render` turns a saved JSON report or stored crawl
-  into HTML or CSV without recrawling.
+  into HTML, CSV, JSON, or the audit / PDF report (as any preset, with `--preset`) without
+  recrawling.
+- **Report presets and audit reports** — `--preset seo|geo|site-health|sea|full` runs a
+  ready-made audit, and `--format audit|pdf` writes a scored, print-ready report. See
+  [Report presets](presets.md).
+- **Saved HTML** — `gocrawl crawl --save-html DIR` keeps every crawled page's HTML, gzipped
+  with an index, for analysis without recrawling. See [Saved HTML](output.md#saved-html).
+- **Claude Code plugin** — this repository is a plugin marketplace: the `gocrawl` plugin
+  registers the MCP server and a `site-report` skill that turns one prompt into a finished
+  report. See [Report presets](presets.md).
+- **Custom extraction** — user-defined CSS-selector and regex rules (`extract.rules`,
+  `--extract`) whose values the report lists per URL (JSON `extractions`, the HTML report's
+  Extraction tab, `--extract-csv`), with optional `required` / `forbidden` assertions that
+  emit issues. See [Custom extraction](configuration.md#custom-extraction). XPath rules and
+  rules in the MCP server and web API are still planned (below).
 
 ## 🚧 In progress / stubbed
 
@@ -129,7 +144,7 @@ config / report / MCP surface produced 28 verified findings, since fixed across 
   `<link>` rels and cover `iframe`/`video`/`source` et al.; gzip and truncated sitemaps are
   handled.
 - **CLI & robustness** — SIGINT produces a partial report instead of losing the crawl;
-  `--max-duration` bounds wall-clock time the same way; all config keys resolve from env
+  `--max-duration` bounds active crawl time the same way; all config keys resolve from env
   vars; file outputs are atomic (`internal/atomicfile`); the `gocrawl init` template was
   refreshed; `gocrawl render` accepts store IDs; a frontier worker pool bounds goroutines
   and gives true BFS; page bodies/DOMs are released after reporting to bound memory.
@@ -160,8 +175,11 @@ analyzer can consume them.
 - **Near-duplicate / semantic similarity** — cluster semantically similar or off-topic pages
   via embeddings. A chance to lean on the LLM tooling already in the stack rather than copy
   [Screaming Frog][sf]'s implementation.
-- **Custom extraction** — user-defined XPath / CSS-selector / regex extraction rules surfaced
-  in the report.
+- **Custom extraction, part 2** — XPath rules (`type: xpath`, likely through
+  `antchfx/htmlquery`, which reads the DOM goquery already parsed), rules in the MCP tools,
+  the web API and web UI, value assertions (`expect: <regex>`), and an extraction appendix in
+  the audit / PDF report. CSS and regex rules shipped (above); design in
+  [the custom extraction spec](superpowers/specs/2026-12-16-custom-extraction-design.md).
 - **Custom source search** — match arbitrary patterns against raw and rendered HTML.
 - **Accessibility & mobile usability** — axe/WCAG checks and Lighthouse mobile-usability
   signals under headless rendering.
@@ -195,15 +213,19 @@ and scale.
   length, word count, inlinks, depth, response time) in the JSON, CSV and web UI. The
   analyzers compute most of this already.
 - **Agent-sized MCP tools** — the `crawl` tool returns every issue in one blocking call, more
-  than an agent's context holds on a real site. Add start/status tools and paged queries over
+  than an agent's context holds on a real site. The `audit` tool already returns only a compact
+  score summary and writes the full report to files. Add start/status tools and paged queries over
   stored crawls (issues by code or URL, page detail, compare).
 - **Disk-backed crawl data and resumable crawls** — keep pages and the frontier on disk
   (for example SQLite) and stream them through the analyzers, lifting the memory ceiling and
   making it possible to checkpoint and continue large crawls. The per-URL table and the MCP
   queries can share the same store. Stage 1 is done: every analyzer works on each page as it is
   fetched, and the crawl drops the page's HTML right after, so a 20,000-page default crawl
-  peaks at 630 MB instead of 1,948 MB. Next is the per-crawl SQLite database (see the
-  [design](superpowers/specs/2026-11-26-disk-backed-crawl-data-design.md)).
+  peaks at 630 MB instead of 1,948 MB. Stage 2, the per-crawl SQLite database, is under way:
+  a saved crawl now keeps its database next to its report
+  ([Storage](storage.md#the-crawl-database)); next, crawl data is read from it instead of
+  memory (see the [design](superpowers/specs/2026-11-26-disk-backed-crawl-data-design.md) and
+  the [stage 2 plan](superpowers/plans/2026-12-16-crawl-database-stage-2.md)).
 - ✅ **List mode and a single-crawl CI gate** — `--list FILE` and `--from-sitemap` audit a set
   of URLs without following links, and `--fail-on SEVERITY` fails a `gocrawl crawl` on a chosen
   severity. See [List mode](configuration.md#list-mode).
