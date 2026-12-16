@@ -5,7 +5,7 @@ scope: "The seo, geo, site-health, sea and full presets; the styled audit and PD
 topic: "reference"
 status: "current"
 superseded_by: []
-updated: 2026-12-03
+updated: 2026-12-16
 depends_on: ["configuration.md", "install.md", "mcp.md", "web.md"]
 sources: ["../internal/preset/preset.go", "../internal/report/audit.go", "../internal/report/audit.html.tmpl"]
 ---
@@ -34,7 +34,7 @@ Source: [`internal/preset/preset.go`](../internal/preset/preset.go) (the catalog
 | `geo` | AI search readiness (GEO & AEO) | AI crawler access (`robots`, `botwall`, `sitemap`) · Generative engine optimization (`geo`) · Answer engine optimization (`aeo`) · Entities & structured data (`structured`) · Content foundations (`seo`, `content`) | [specialized checks](configuration.md#specialized-checks); best with `--render headless` |
 | `site-health` | Site health check | Availability & links (`links`, `redirects`) · Crawlability (`robots`, `sitemap`, `botwall`) · Security (`security`) · Performance (`perf`) · Technical hygiene (`seo`, `urls`, `duplicates`, `images`) | [security audit](configuration.md#security-audit) |
 | `sea` | Paid search & tracking audit | Tracking & measurement (`tracking`, `datalayer`) · Campaign tagging (`utm`) · Landing pages (`landing`, `perf`) · Privacy & consent (`consent`) | — |
-| `full` | Full site audit | Every analyzer, in fourteen sections | specialized checks and security audit |
+| `full` | Full site audit | Every analyzer, in fifteen sections (the last, Custom extraction, is empty unless the crawl ran [extraction rules](configuration.md#custom-extraction)) | specialized checks and security audit |
 
 `full` turns on the specialized checks, which include the WordPress analyzer's **active** security
 probes. Use it on sites you are allowed to probe.

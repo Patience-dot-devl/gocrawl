@@ -6,6 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/PuerkitoBio/goquery v1.14.0
+	github.com/andybalholm/cascadia v1.3.5
 	github.com/charmbracelet/huh v1.0.1
 	github.com/chromedp/cdproto v0.161.2
 	github.com/chromedp/chromedp v0.24.6
@@ -22,7 +23,6 @@ require (
 )
 
 require (
-	github.com/andybalholm/cascadia v1.3.5 // indirect
 	github.com/atotto/clipboard v0.1.4 // indirect
 	github.com/aymanbagabas/go-osc52/v2 v2.0.1 // indirect
 	github.com/catppuccin/go v0.3.0 // indirect

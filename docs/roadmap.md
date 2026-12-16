@@ -6,7 +6,7 @@ topic: "reference"
 status: "current"
 superseded_by: []
 updated: 2026-12-16
-depends_on: ["analyzers.md", "architecture.md", "output.md", "mcp.md", "configuration.md", "web.md", "redirect-check.md", "storage.md", "superpowers/specs/2026-11-26-disk-backed-crawl-data-design.md", "superpowers/plans/2026-12-16-crawl-database-stage-2.md"]
+depends_on: ["analyzers.md", "architecture.md", "output.md", "mcp.md", "configuration.md", "web.md", "redirect-check.md", "superpowers/specs/2026-12-16-custom-extraction-design.md", "storage.md", "superpowers/specs/2026-11-26-disk-backed-crawl-data-design.md", "superpowers/plans/2026-12-16-crawl-database-stage-2.md"]
 sources: ["../internal/crawler", "../internal/store", "../internal/diff", "../internal/sitemapgen"]
 ---
 # Feature roadmap
@@ -28,11 +28,11 @@ The current baseline. Everything here works today.
 - **Scope & politeness controls** — `robots.txt` compliance, rate limiting,
   include/exclude URL regexes, subdomain and external-link toggles, custom User-Agent.
 - **Redirect capture** — full redirect chains recorded per page, with loop detection.
-- **Twenty-five analyzers** — the SEO/technical set `seo`, `redirects`, `links`, `robots`,
+- **Twenty-six analyzers** — the SEO/technical set `seo`, `redirects`, `links`, `robots`,
   `sitemap`, `structured`, `perf`, the content & technical breadth set `images`, `urls`,
   `security`, `pagination`, `hreflang`, `amp`, `duplicates`, `content`, `botwall`, the
   CMS-specific `wordpress` and `shopify`, the SEA set `utm`, `tracking`, `datalayer`,
-  `landing`, `consent`, and the AI-search set `aeo`, `geo`.
+  `landing`, `consent`, the AI-search set `aeo`, `geo`, and `extract` (custom extraction).
   See the [Analyzer reference](analyzers.md).
 - **Screaming Frog parity — tier 1** — image alt/dimension checks (`images`), URL hygiene
   (`urls`), security headers and insecure forms (`security`), `rel=next/prev` pagination
@@ -97,6 +97,11 @@ The current baseline. Everything here works today.
   against the live site and its `sitemap.xml`. See [Redirect check](redirect-check.md).
 - **Re-rendering saved crawls** — `gocrawl render` turns a saved JSON report or stored crawl
   into HTML or CSV without recrawling.
+- **Custom extraction** — user-defined CSS-selector and regex rules (`extract.rules`,
+  `--extract`) whose values the report lists per URL (JSON `extractions`, the HTML report's
+  Extraction tab, `--extract-csv`), with optional `required` / `forbidden` assertions that
+  emit issues. See [Custom extraction](configuration.md#custom-extraction). XPath rules and
+  rules in the MCP server and web API are still planned (below).
 
 ## 🚧 In progress / stubbed
 
@@ -160,8 +165,11 @@ analyzer can consume them.
 - **Near-duplicate / semantic similarity** — cluster semantically similar or off-topic pages
   via embeddings. A chance to lean on the LLM tooling already in the stack rather than copy
   [Screaming Frog][sf]'s implementation.
-- **Custom extraction** — user-defined XPath / CSS-selector / regex extraction rules surfaced
-  in the report.
+- **Custom extraction, part 2** — XPath rules (`type: xpath`, likely through
+  `antchfx/htmlquery`, which reads the DOM goquery already parsed), rules in the MCP tools,
+  the web API and web UI, value assertions (`expect: <regex>`), and an extraction appendix in
+  the audit / PDF report. CSS and regex rules shipped (above); design in
+  [the custom extraction spec](superpowers/specs/2026-12-16-custom-extraction-design.md).
 - **Custom source search** — match arbitrary patterns against raw and rendered HTML.
 - **Accessibility & mobile usability** — axe/WCAG checks and Lighthouse mobile-usability
   signals under headless rendering.

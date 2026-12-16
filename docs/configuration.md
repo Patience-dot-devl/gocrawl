@@ -5,7 +5,7 @@ scope: "Every option, flag, env var, and default; config layering; analyzer sele
 topic: "reference"
 status: "current"
 superseded_by: []
-updated: 2026-12-09
+updated: 2026-12-16
 depends_on: ["output.md", "presets.md", "analyzers.md", "web.md", "storage.md", "mcp.md"]
 sources: ["../internal/config/config.go", "../internal/crawler/types.go", "../internal/analyze/analyze.go", "../configs/example.yaml"]
 ---
@@ -70,6 +70,7 @@ default** (the value used when you set nothing).
 | `output.path` | `--out` / `-o` | string | *(empty = stdout)* | File to write the report to. |
 | `output.save_html` | `--save-html` | string | *(none)* | Also save every crawled HTML page, gzipped with an index, to this directory for later analysis without recrawling. See [Saved HTML](output.md#saved-html). |
 | `output.sitemap_path` | `--sitemap` | string | *(none)* | Also write a standard `sitemap.xml` of crawled pages here. The HTML report always includes a [Site map tab](output.md#site-map). |
+| `output.extract_csv` | `--extract-csv` | string | *(none)* | Also write the custom extraction values to this CSV: one row per page, one column per rule. See [Custom extraction](#custom-extraction). |
 | `output.fail_on` | `--fail-on` | string | *(empty)* | Exit with a non-zero status, after writing the report, if any issue is at or above this severity: `error`, `warning`, or `info`. See [Failing a CI build](#failing-a-ci-build). |
 | `output.per_page_info` | `--per-page-info` | bool | `false` | List every `info` finding on its page. By default an `info` finding that repeats identically across most of a host's pages is reported once for the host; see [Site-wide findings](output.md#site-wide-findings). |
 | `analyzers.enabled` | `--analyzers` | list | *(empty)* | Allow-list of analyzers (see below). |
@@ -78,6 +79,7 @@ default** (the value used when you set nothing).
 | `analyzers.security_audit` | `--security-audit` | bool | `false` | Enable the opt-in security audit: TLS/certificate, cookie, and response-header checks (see below). |
 | `analyzers.check_external` | `--check-external` | bool | `false` | Check outbound links and the images, scripts and stylesheets pages load. Sends requests to other sites. See [Outbound links and page resources](analyzers.md#outbound-links-and-page-resources-opt-in). |
 | `analyzers.ignore_external_tagging` | `--ignore-external-tagging` | bool | `true` | Suppress the `utm` analyzer's tagging-quality warnings for links leaving the domain (see below). |
+| `extract.rules` | `--extract NAME=KIND:EXPR` (repeatable) | list of rules | *(none)* | Custom extraction rules: CSS selectors and regular expressions whose values the report lists per URL. See [Custom extraction](#custom-extraction). No environment variable. |
 
 ### A note on flag defaults
 
@@ -374,9 +376,13 @@ Which analyzers run is decided by `analyzers.enabled` / `analyzers.disabled` (se
 The `--analyzers` CLI flag sets `enabled`. Analyzer names: `seo`, `redirects`, `links`,
 `robots`, `sitemap`, `structured`, `perf`, `images`, `urls`, `security`, `pagination`,
 `hreflang`, `amp`, `duplicates`, `content`, `botwall`, the CMS-specific `wordpress` and
-`shopify`, the SEA analyzers `utm`, `tracking`, `datalayer`, `landing`, `consent`, and the
-AI-search analyzers `aeo`, `geo`. See the
+`shopify`, the SEA analyzers `utm`, `tracking`, `datalayer`, `landing`, `consent`, the
+AI-search analyzers `aeo`, `geo`, and `extract` (custom extraction). See the
 [Analyzer reference](analyzers.md).
+
+`extract` is the one exception to the allow-list: when extraction rules are configured it runs
+even if a preset or `enabled` leaves it out, since configuring rules is the request to run
+them. Only `disabled: ["extract"]` stops it.
 
 ```sh
 # Only SEO, links, and redirects
@@ -464,6 +470,81 @@ for every issue code and threshold.
 ```sh
 gocrawl crawl https://example.com --ignore-external-tagging=false
 ```
+
+### Custom extraction
+
+`extract.rules` pulls your own values out of every crawled page: a price, an SKU, an author,
+a tag-manager container ID, the number of product cards. Each rule is a CSS selector or a
+regular expression (Go's RE2 syntax). The values are listed per URL in the report — the JSON
+`extractions` field, the HTML report's **Extraction** tab, and the wide CSV that
+`output.extract_csv` / `--extract-csv` writes — and do not count as issues. See
+[Extracted values](output.md#extracted-values) for the formats.
+
+```yaml
+extract:
+  rules:
+    - name: price
+      type: css
+      expr: "[itemprop=price]"
+      value: attr
+      attribute: content
+      urls: "/products/"
+      required: true
+    - name: gtm
+      type: regex
+      expr: "GTM-[A-Z0-9]{4,8}"
+    - name: old-checkout-links
+      type: css
+      expr: 'a[href*="/checkout-v1/"]'
+      value: count
+      forbidden: true
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `name` | *(required)* | Unique; letters, digits, `-` and `_`. The JSON key and CSV column, so `url` and `truncated` are reserved. |
+| `type` | *(required)* | `css` or `regex`. XPath is not supported yet. |
+| `expr` | *(required)* | The CSS selector (groups like `h1, h2` work) or the regular expression. |
+| `value` | `text` (css), `match` (regex) | css: `text` (whitespace collapsed), `html` (outer HTML), `attr`, `count`. regex: `match`, `count`. `count` gives one value, the number of matches. |
+| `attribute` | — | The attribute to read with `value: attr`. Elements without it are skipped. |
+| `group` | `1` if the pattern has a capture group, else `0` | Regex only: which capture group is the value. `0` is the whole match. |
+| `limit` | `10` | Values kept per page, `1` to `100`. More matches mark the page's row truncated. |
+| `urls` | *(every page)* | A regex matched against the page URL; the rule runs only on pages that match. |
+| `source` | `rendered` | With `--render headless`, `raw` reads the HTML as served, before JavaScript, instead of the rendered page. No effect in raw mode. |
+| `required` | `false` | Report `extract-missing` on each page where the rule finds nothing (a count of zero is nothing). |
+| `forbidden` | `false` | Report `extract-forbidden` on each page where the rule finds something. Not together with `required`. |
+| `severity` | `warning` | Severity of the rule's `extract-missing` / `extract-forbidden` issues: `info`, `warning` or `error`. |
+
+Rules run on HTML pages with a 2xx status; error pages, redirects and other content types are
+skipped. A value longer than 1,000 characters is cut and ends in `…`. A regex rule scans at
+most 10,000 matches per page, so a count above that is reported as `10000+`; a regex match
+whose capture group took no part gives no value. At most 100 rules. A bad
+rule (an invalid selector or pattern, a duplicate name, an unknown option) stops the crawl
+before anything is fetched, with an error naming the rule.
+
+On the command line, `--extract NAME=KIND:EXPR` adds a rule; repeat it for more. `KIND` ends
+at the first colon, so the expression may contain colons:
+
+| KIND | Rule |
+| --- | --- |
+| `css` | `type: css`, `value: text` |
+| `css@ATTR` | `type: css`, `value: attr`, `attribute: ATTR` |
+| `css-html` | `type: css`, `value: html` |
+| `css-count` | `type: css`, `value: count` |
+| `regex` | `type: regex`, `value: match` |
+| `regex-count` | `type: regex`, `value: count` |
+
+```sh
+gocrawl crawl https://example.com --format html -o report.html \
+  --extract 'h1=css:h1' \
+  --extract 'og-image=css@content:meta[property="og:image"]' \
+  --extract 'gtm=regex:GTM-[A-Z0-9]+' \
+  --extract-csv extraction.csv
+```
+
+`required`, `forbidden`, `limit`, `urls`, `group`, `source` and `severity` are set in the
+config file only. If `--extract-csv` is given but no rules ran, or the file can't be written,
+the report says so in its notes and is still written. The MCP server and the web API do not accept rules yet.
 
 ### Crawl store
 
@@ -615,13 +696,16 @@ output:
   # Also save every crawled HTML page (gzipped, with an index) to this directory as it is
   # fetched, for later analysis without recrawling. Must not hold another crawl's HTML.
   save_html: ""
+  # Also write the values of the extract rules below to this CSV: one row per page, one
+  # column per rule.
+  extract_csv: ""
 
 analyzers:
   # If "enabled" is non-empty, only those analyzers run. Otherwise all run except those
   # listed in "disabled". Names: seo, redirects, links, robots, sitemap, structured, perf,
   # images, urls, security, pagination, hreflang, amp, duplicates, content, botwall,
   # wordpress, shopify, the SEA analyzers utm, tracking, datalayer, landing, consent, and the
-  # AI-search analyzers aeo, geo.
+  # AI-search analyzers aeo, geo, and extract (custom extraction, below).
   enabled: []
   disabled: []
   # Turn on the opt-in specialized checks (off by default): the lower-confidence AI-search
@@ -639,6 +723,32 @@ analyzers:
   # one HEAD request per distinct URL, rate-limited and obeying each host's robots.txt, but it
   # does send requests to other sites.
   check_external: false
+
+# Custom extraction: your own CSS-selector and regex rules, run on every 2xx HTML page. The
+# values appear per URL in the report (JSON "extractions", the HTML report's Extraction tab,
+# output.extract_csv). required / forbidden turn a rule into a check that reports pages where
+# it found nothing / something. At most 100 rules. --extract NAME=KIND:EXPR adds rules too.
+extract:
+  rules: []
+  # - name: price                # letters, digits, '-' and '_'
+  #   type: css                  # css or regex
+  #   expr: "[itemprop=price]"
+  #   value: attr                # css: text (default), html, attr, count; regex: match (default), count
+  #   attribute: content         # for value: attr
+  #   limit: 10                  # values kept per page (1-100)
+  #   urls: "/products/"         # only on pages whose URL matches this regex
+  #   source: rendered           # rendered (default) or raw: with --render headless, the HTML
+  #                              # as served, before JavaScript
+  #   required: true             # report pages where the rule finds nothing
+  #   severity: warning          # info, warning (default) or error
+  # - name: sku
+  #   type: regex
+  #   expr: '"sku":\s*"([^"]+)"'
+  #   group: 1                   # capture group; default 1 if the pattern has one, else 0
+  # - name: old-checkout-links
+  #   type: css
+  #   expr: 'a[href*="/checkout-v1/"]'
+  #   forbidden: true            # report pages where the rule finds anything
 
 store:
   # Where 'gocrawl crawl --save' writes crawls and where 'gocrawl history' / 'gocrawl

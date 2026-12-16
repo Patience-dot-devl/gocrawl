@@ -18,6 +18,7 @@ import (
 	"github.com/Patience-dot-devl/gocrawl/internal/analyze/content"
 	"github.com/Patience-dot-devl/gocrawl/internal/analyze/datalayer"
 	"github.com/Patience-dot-devl/gocrawl/internal/analyze/duplicates"
+	"github.com/Patience-dot-devl/gocrawl/internal/analyze/extract"
 	"github.com/Patience-dot-devl/gocrawl/internal/analyze/geo"
 	"github.com/Patience-dot-devl/gocrawl/internal/analyze/hreflang"
 	"github.com/Patience-dot-devl/gocrawl/internal/analyze/httpx"
@@ -66,6 +67,9 @@ type RegistryOptions struct {
 	// CheckExternal turns on the links analyzer's check of outbound links and page resources
 	// (images, scripts, stylesheets), requested through the governed fetcher.
 	CheckExternal bool
+	// ExtractRules are the compiled custom extraction rules (config extract.rules and
+	// --extract). None leaves the extract analyzer registered but idle.
+	ExtractRules []extract.Rule
 	// SitemapOptions configure the sitemap analyzer. runner.Run passes sitemap.WithURLs here
 	// so the analyzer reuses the pre-pass's sitemap instead of fetching it again.
 	SitemapOptions []sitemap.Option
@@ -114,6 +118,8 @@ func BuildRegistry(fetcher crawler.Fetcher, opts RegistryOptions) *analyze.Regis
 	// AI-search analyzers: Answer Engine and Generative Engine Optimization.
 	r.Register(aeo.New(aeo.WithAnswerLead(specialized)))
 	r.Register(geo.New(fetcher, geo.WithQuotableDensity(specialized)))
+	// Custom extraction: the user's own CSS / regex rules. Idle without rules.
+	r.Register(extract.New(opts.ExtractRules))
 	return r
 }
 
@@ -154,6 +160,10 @@ func Run(ctx context.Context, cfg config.Config, seed string, runOpts ...RunOpti
 		return nil, err
 	}
 	opts, err := cfg.ToOptions()
+	if err != nil {
+		return nil, err
+	}
+	extractRules, err := extract.Compile(cfg.Extract.Rules)
 	if err != nil {
 		return nil, err
 	}
@@ -235,12 +245,14 @@ func Run(ctx context.Context, cfg config.Config, seed string, runOpts ...RunOpti
 		SecurityAudit:         cfg.Analyzers.SecurityAudit,
 		CheckExternal:         cfg.Analyzers.CheckExternal,
 		IgnoreExternalTagging: cfg.Analyzers.IgnoreExternalTagging,
+		ExtractRules:          extractRules,
 		SitemapOptions: []sitemap.Option{
 			sitemap.WithURLs(sm.all.URLs, sm.all.Parsed, sm.all.InvalidDeclared, sm.all.TruncatedDeclared),
 			sitemap.WithUnreachable(sm.all.Unreachable),
 		},
 	})
 	analyzers, skipped := planAnalyzers(reg, cfg.Analyzers, cfg.Crawl.StripQuery)
+	analyzers = withExtract(reg, analyzers, cfg.Analyzers, len(extractRules) > 0)
 	pipeline := analyze.NewPipeline(analyzers)
 	db := settings.crawlDB
 	var dbCrawl crawldb.Crawl
@@ -279,6 +291,9 @@ func Run(ctx context.Context, cfg config.Config, seed string, runOpts ...RunOpti
 	result.Coverage.Tape, result.Coverage.TapeOff = progress.tapes()
 
 	issues := pipeline.Finish(ctx, result)
+	// Extracted values are report data, not findings: take them out before the rollup (equal
+	// values on many pages would collapse into one site-wide issue) and before the summary.
+	issues, extracted := extract.Split(issues)
 	if !cfg.Output.PerPageInfo {
 		issues = analyze.RollupSiteWide(result, issues)
 	}
@@ -287,6 +302,13 @@ func Run(ctx context.Context, cfg config.Config, seed string, runOpts ...RunOpti
 	rep.Preset = cfg.Preset
 	for _, a := range analyzers {
 		rep.Analyzers = append(rep.Analyzers, a.Name())
+	}
+	if len(extractRules) > 0 {
+		if names(analyzers)[extract.Name] {
+			rep.Extractions = extract.NewTable(extractRules, extracted)
+		} else {
+			rep.Notes = append(rep.Notes, fmt.Sprintf("%d extraction rule(s) were configured, but the extract analyzer is disabled, so none ran", len(extractRules)))
+		}
 	}
 	// Every analyzer has read what it needs from each page's body/DOM (analyze.Run, above),
 	// and report.Build just finished the one remaining reader (the site-map tree's per-page
@@ -322,6 +344,19 @@ func Run(ctx context.Context, cfg config.Config, seed string, runOpts ...RunOpti
 			rep.Notes = append(rep.Notes, fmt.Sprintf("saving HTML stopped early: %v; the %d pages saved before it are in %s", aerr, saved, dir))
 		} else {
 			rep.Notes = append(rep.Notes, fmt.Sprintf("HTML of %d pages saved to %s", saved, dir))
+		}
+	}
+
+	// A failed side output must not cost the report the whole crawl produced, so it is a note.
+	switch {
+	case cfg.Output.ExtractCSV == "":
+	case rep.Extractions == nil:
+		rep.Notes = append(rep.Notes, fmt.Sprintf("extract_csv is set, but no extraction rules ran, so %s was not written", cfg.Output.ExtractCSV))
+	default:
+		if err := report.WriteExtractionCSVFile(cfg.Output.ExtractCSV, rep.Extractions); err != nil {
+			rep.Notes = append(rep.Notes, fmt.Sprintf("writing the extraction CSV failed: %v", err))
+		} else {
+			rep.Notes = append(rep.Notes, fmt.Sprintf("extracted values written to %s (%d pages)", cfg.Output.ExtractCSV, len(rep.Extractions.Pages)))
 		}
 	}
 
@@ -388,6 +423,38 @@ func planAnalyzers(reg *analyze.Registry, ac config.AnalyzersConfig, stripQuery 
 	}
 	disabled := append(append([]string{}, ac.Disabled...), queryDependentAnalyzers...)
 	return reg.Select(ac.Enabled, disabled), skipped
+}
+
+// withExtract fits the extract analyzer to the rules. Without rules it is taken out of the
+// selection, so it is not listed in rep.Analyzers as having checked anything (the audit report
+// would otherwise score an empty "Custom extraction" section). With rules it is added when a
+// preset or analyzers.enabled left it out: configuring rules is the request to run them, and
+// only analyzers.disabled turns them off. The extract analyzer is registered last, so
+// appending it keeps registry order.
+func withExtract(reg *analyze.Registry, selected []analyze.Analyzer, ac config.AnalyzersConfig, haveRules bool) []analyze.Analyzer {
+	if !haveRules {
+		out := selected[:0:0]
+		for _, a := range selected {
+			if a.Name() != extract.Name {
+				out = append(out, a)
+			}
+		}
+		return out
+	}
+	if names(selected)[extract.Name] {
+		return selected
+	}
+	for _, d := range ac.Disabled {
+		if d == extract.Name {
+			return selected
+		}
+	}
+	for _, a := range reg.All() {
+		if a.Name() == extract.Name {
+			return append(selected, a)
+		}
+	}
+	return selected
 }
 
 // names returns the set of analyzer names in the given slice.
