@@ -5,7 +5,7 @@ scope: "Running gocrawl as an MCP server, registering it with clients, and the `
 topic: "reference"
 status: "current"
 superseded_by: []
-updated: 2026-12-09
+updated: 2026-12-16
 depends_on: ["presets.md", "analyzers.md", "configuration.md", "output.md", "install.md"]
 sources: ["../internal/mcpserver/server.go", "../cmd/gocrawl/mcp.go", "../internal/mcpserver/audit.go", "../internal/config/config.go"]
 ---
@@ -74,7 +74,7 @@ fields fall back to the built-in defaults:
 | `max_pages` | int | `500` | Hard cap on pages crawled — the primary bound on crawl size. |
 | `concurrency` | int | `4` | Parallel fetch workers. |
 | `rate` | float | `0` | Max requests per second (`0` = unlimited). |
-| `max_duration` | string | *(unlimited)* | Wall-clock budget for the whole crawl as a Go duration string, e.g. `90m`; on expiry the crawl stops early and still returns a partial report. |
+| `max_duration` | string | *(unlimited)* | Budget for active crawl time as a Go duration string, e.g. `90m`; on expiry the crawl stops early and still returns a partial report. |
 | `render` | string | `raw` | `raw` (HTTP fetch) or `headless` (chromedp — renders JS and captures Core Web Vitals; needs a Chromium-class browser on PATH). |
 | `analyzers` | string[] | *(all)* | Subset of analyzer names to run; empty runs all. |
 | `specialized` | bool | `false` | Enable the opt-in specialized checks: AEO answer-lead, GEO quotable-density, WordPress security probes, Shopify `/products.json` probe. |
@@ -97,12 +97,14 @@ fields fall back to the built-in defaults:
 | `proxy_rotation` | string | `round-robin` | `off`, `round-robin`, `random`, or `sticky-host`. |
 | `basic_auth` | string | *(none)* | HTTP Basic Auth credentials as `user:pass`, for sites gated by server-level Basic Auth (see [Configuration](configuration.md#http-basic-auth)). |
 | `cookie` | string | *(none)* | Raw `Cookie` header sent on every request, for sites gated by an app-level session cookie rather than server-level Basic Auth, e.g. a Shopify storefront password page (see [Configuration](configuration.md#cookie-gated-sites-eg-a-shopify-storefront-password)). |
-| `bearer_token` | string | *(none)* | Sent as `Authorization: Bearer <token>`, only to the seed host; raw render mode only. Can't be combined with `basic_auth` or a custom `Authorization` header (see [Bearer tokens](configuration.md#bearer-tokens)). The MCP server doesn't read `GOCRAWL_*` environment variables, so this value travels in the agent's tool arguments; prefer a `header_profile` containing an `Authorization: Bearer …` line. |
-| `headers` | string[] | *(none)* | Extra request headers as `"Name: value"`, sent only to the seed host; raw render mode only. For secrets prefer `header_profile`. |
+| `bearer_token` | string | *(none)* | Sent as `Authorization: Bearer <token>`, only to the seed host (plus subdomains when `subdomains` is on); raw render mode only. Can't be combined with `basic_auth` or a custom `Authorization` header (see [Bearer tokens](configuration.md#bearer-tokens)). The MCP server doesn't read `GOCRAWL_*` environment variables, so this value travels in the agent's tool arguments; prefer a `header_profile` containing an `Authorization: Bearer …` line. |
+| `headers` | string[] | *(none)* | Extra request headers as `"Name: value"`, sent only to the seed host (plus subdomains when `subdomains` is on); raw render mode only. For secrets prefer `header_profile`. |
 | `header_profile` | string | *(none)* | Name of a header file at `~/.gocrawl/headers/<name>.headers` on the server's machine, e.g. a Shopify crawler access signature. The agent passes only the name, so the secret never enters its context. A file path is deliberately not accepted (see [Custom request headers](configuration.md#custom-request-headers-eg-shopify-crawler-access-signatures)). |
 
 **Output** ([`CrawlOutput`](../internal/mcpserver/server.go)): `{ "report": <Report> }`, where
-`<Report>` is the full crawl report documented in the [Output reference](output.md).
+`<Report>` is the crawl report documented in the [Output reference](output.md), without its
+`site_map` tree: `seed`, `started_at`, `finished_at`, `pages_crawled`, `preset`, `analyzers`,
+`summary`, `issues`, `notes` and `coverage`.
 
 Example call arguments:
 
@@ -129,7 +131,7 @@ Trimmed example response:
         "analyzer": "seo",
         "url": "https://example.com/about",
         "severity": "warning",
-        "code": "missing-h1",
+        "code": "seo-missing-h1",
         "message": "Page has no <h1>"
       }
     ]
@@ -167,7 +169,7 @@ issue list, so a large crawl doesn't flood the agent's context.
     "score": 86, "grade": "B", "errors": 6, "warnings": 238, "info": 186, "issue_types": 11,
     "highlights": ["gocrawl crawled 40 pages of example.com on 3 December 2026.", "..."],
     "priorities": [
-      { "code": "http-fetch-error", "analyzer": "links", "severity": "error",
+      { "code": "http-fetch-error", "analyzer": "redirects", "severity": "error",
         "headline": "The page could not be fetched at all.", "pages": 6, "section": "links" }
     ],
     "sections": [

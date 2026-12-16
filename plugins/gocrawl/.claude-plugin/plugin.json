@@ -1,6 +1,6 @@
 {
   "name": "gocrawl",
-  "version": "0.1.0",
+  "version": "1.0.0-beta.4",
   "description": "SEO, GEO (AI search), site-health and SEA audit reports from one prompt, produced by the gocrawl crawler: the site-report skill plus the gocrawl MCP server.",
   "author": { "name": "Patience-dot-devl" },
   "homepage": "https://github.com/Patience-dot-devl/gocrawl",

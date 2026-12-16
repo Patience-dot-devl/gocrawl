@@ -5,8 +5,8 @@ scope: "Every option, flag, env var, and default; config layering; analyzer sele
 topic: "reference"
 status: "current"
 superseded_by: []
-updated: 2026-12-09
-depends_on: ["output.md", "presets.md", "analyzers.md", "web.md", "storage.md", "mcp.md"]
+updated: 2026-12-16
+depends_on: ["output.md", "presets.md", "storage.md", "analyzers.md", "web.md", "mcp.md"]
 sources: ["../internal/config/config.go", "../internal/crawler/types.go", "../internal/analyze/analyze.go", "../configs/example.yaml"]
 ---
 # Configuration reference
@@ -70,11 +70,13 @@ default** (the value used when you set nothing).
 | `output.path` | `--out` / `-o` | string | *(empty = stdout)* | File to write the report to. |
 | `output.save_html` | `--save-html` | string | *(none)* | Also save every crawled HTML page, gzipped with an index, to this directory for later analysis without recrawling. See [Saved HTML](output.md#saved-html). |
 | `output.sitemap_path` | `--sitemap` | string | *(none)* | Also write a standard `sitemap.xml` of crawled pages here. The HTML report always includes a [Site map tab](output.md#site-map). |
+| — | `--save` | bool | `false` | Also save the report to the crawl store, for `gocrawl history`, `compare` and `render`. See [Storage & comparison](storage.md). |
+| `store.dir` | `--store-dir` | string | *(empty = `~/.gocrawl/crawls`)* | Where `--save` writes crawls and where `history` / `compare` / `render` read them. See [Crawl store](#crawl-store). |
 | `output.fail_on` | `--fail-on` | string | *(empty)* | Exit with a non-zero status, after writing the report, if any issue is at or above this severity: `error`, `warning`, or `info`. See [Failing a CI build](#failing-a-ci-build). |
 | `output.per_page_info` | `--per-page-info` | bool | `false` | List every `info` finding on its page. By default an `info` finding that repeats identically across most of a host's pages is reported once for the host; see [Site-wide findings](output.md#site-wide-findings). |
 | `analyzers.enabled` | `--analyzers` | list | *(empty)* | Allow-list of analyzers (see below). |
 | `analyzers.disabled` | — | list | *(empty)* | Deny-list of analyzers (see below). |
-| `analyzers.specialized` | `--specialized` | bool | `false` | Enable the opt-in specialized checks: AI-search heuristics and WordPress security probes (see below). |
+| `analyzers.specialized` | `--specialized` | bool | `false` | Enable the opt-in specialized checks: AI-search heuristics, WordPress security probes, and the Shopify `/products.json` probe (see below). |
 | `analyzers.security_audit` | `--security-audit` | bool | `false` | Enable the opt-in security audit: TLS/certificate, cookie, and response-header checks (see below). |
 | `analyzers.check_external` | `--check-external` | bool | `false` | Check outbound links and the images, scripts and stylesheets pages load. Sends requests to other sites. See [Outbound links and page resources](analyzers.md#outbound-links-and-page-resources-opt-in). |
 | `analyzers.ignore_external_tagging` | `--ignore-external-tagging` | bool | `true` | Suppress the `utm` analyzer's tagging-quality warnings for links leaving the domain (see below). |
@@ -474,7 +476,8 @@ gocrawl crawl https://example.com --ignore-external-tagging=false
 ## Environment variables
 
 Environment variables use the prefix `GOCRAWL_`, with the config key uppercased and dots
-replaced by underscores. They override the YAML file and are overridden by CLI flags.
+replaced by underscores. They override the YAML file and are overridden by CLI flags. Every
+YAML key in the [Options](#options) table has one; the most used are:
 
 | Config key | Environment variable |
 | --- | --- |
@@ -499,11 +502,10 @@ replaced by underscores. They override the YAML file and are overridden by CLI f
 GOCRAWL_CRAWL_MAX_DEPTH=1 GOCRAWL_CRAWL_CONCURRENCY=8 gocrawl crawl https://example.com
 ```
 
-> Environment overrides are wired for the core crawl options listed above (the ones with
-> built-in defaults in [`config.go`](../internal/config/config.go)). For options without a
-> built-in default — `seed`, `output.path`, `output.sitemap_path`, `crawl.allow_subdomains`,
-> `crawl.follow_external`, `crawl.follow_nofollow`, `crawl.include`, `crawl.exclude`, and the
-> analyzer lists — set them in the YAML file or via CLI flags rather than the environment.
+> The same pattern covers the keys not listed, such as `GOCRAWL_CRAWL_ALLOW_SUBDOMAINS`,
+> `GOCRAWL_OUTPUT_PATH` or `GOCRAWL_ANALYZERS_SPECIALIZED`. List values are comma-separated
+> (`GOCRAWL_CRAWL_INCLUDE=/blog,/docs`), so a list whose items contain commas, such as
+> `crawl.headers`, is better set in YAML or with `GOCRAWL_CRAWL_HEADER_FILE`.
 
 ## Example config file
 
@@ -625,8 +627,8 @@ analyzers:
   enabled: []
   disabled: []
   # Turn on the opt-in specialized checks (off by default): the lower-confidence AI-search
-  # heuristics (aeo-no-answer-lead, geo-low-quotable-density) and the WordPress
-  # security-endpoint probes.
+  # heuristics (aeo-no-answer-lead, geo-low-quotable-density), the WordPress
+  # security-endpoint probes, and the Shopify /products.json probe.
   specialized: false
   # Turn on the opt-in security audit (off by default): TLS protocol and certificate checks,
   # Set-Cookie attribute hygiene, and response-header policy. Passive — it reads the crawl's

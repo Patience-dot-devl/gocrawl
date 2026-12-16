@@ -5,9 +5,9 @@ scope: "How the engine, analyzer pipeline, and report builder fit together; the 
 topic: "reference"
 status: "current"
 superseded_by: []
-updated: 2026-12-03
-depends_on: ["web.md", "configuration.md", "roadmap.md"]
-sources: ["../internal/runner/runner.go", "../internal/runner/options.go", "../cmd/gocrawl", "../internal/config", "../internal/crawler", "../internal/render", "../internal/analyze", "../internal/runner", "../internal/report", "../internal/mcpserver", "../internal/crawlrequest", "../internal/webserver", "../internal/crawler/engine.go", "../internal/crawler/frontier.go", "../internal/crawler/progress.go", "../internal/crawler/types.go", "../internal/analyze/analyze.go", "../.github/workflows/ci.yml"]
+updated: 2026-12-16
+depends_on: ["presets.md", "storage.md", "redirect-check.md", "web.md", "configuration.md", "roadmap.md"]
+sources: ["../internal/runner/runner.go", "../internal/runner/options.go", "../cmd/gocrawl", "../internal/config", "../internal/crawler", "../internal/render", "../internal/analyze", "../internal/runner", "../internal/report", "../internal/preset", "../internal/sitemapgen", "../internal/store", "../internal/diff", "../internal/redirectcheck", "../internal/htmlarchive", "../internal/mcpserver", "../internal/crawlrequest", "../internal/webserver", "../internal/crawler/engine.go", "../internal/crawler/frontier.go", "../internal/crawler/progress.go", "../internal/crawler/types.go", "../internal/analyze/analyze.go", "../.github/workflows/ci.yml"]
 ---
 # Architecture & developer guide
 
@@ -41,7 +41,7 @@ seed URL + config
  report.Build(result, issues) ──► Report    (internal/report)
       │
       ▼
- JSON / CSV / HTML  (file, stdout, MCP response, or web API response)
+ JSON / CSV / HTML / audit / PDF  (file, stdout, MCP response, or web API response)
 ```
 
 [`runner.Run`](../internal/runner/runner.go) is the single orchestration point used by the
@@ -56,15 +56,20 @@ the CLI and MCP server pass none.
 
 | Package | Responsibility |
 | --- | --- |
-| [`cmd/gocrawl`](../cmd/gocrawl) | CLI (Cobra): `crawl`, `analyzers list`, `init`, `mcp`, `serve`. |
+| [`cmd/gocrawl`](../cmd/gocrawl) | CLI (Cobra): `crawl`, `presets`, `render`, `history`, `compare`, `check-redirects`, `analyzers list`, `init`, `path`, `mcp`, `serve`, and the interactive menu. |
 | [`internal/config`](../internal/config) | Layered config (defaults → YAML → env → flags) and compilation into `crawler.Options`. |
 | [`internal/crawler`](../internal/crawler) | Concurrent crawl engine, HTTP fetcher, robots.txt, URL normalization, scope rules, link extraction. Defines `Page`, `Link`, `Redirect`, `Result`, `Options`. |
 | [`internal/render`](../internal/render) | Render-mode fetcher selection; headless rendering via chromedp (Core Web Vitals). |
 | [`internal/analyze`](../internal/analyze) | The `Analyzer` interface, `Issue`/`Severity` types, and the `Registry`. |
 | `internal/analyze/<name>` | One package per analyzer: `seo`, `httpx` (name `redirects`), `links`, `robotscheck` (name `robots`), `sitemap`, `structured`, `perf`, `images`, `urls`, `security`, `pagination`, `hreflang`, `amp`, `duplicates`, `content`, `botwall`, the CMS-specific `wordpress` and `shopify`, the SEA analyzers `utm`, `tracking`, `datalayer`, `landing`, `consent`, and the AI-search analyzers `aeo`, `geo`. `seaurl` is a shared UTM-parsing helper and `schemaorg` a shared JSON-LD graph parser (neither is an analyzer). |
 | [`internal/runner`](../internal/runner) | Wires engine + registry + report into `Run`; also `BuildRegistry` and `ListAnalyzers`. |
-| [`internal/report`](../internal/report) | Builds the `Report` and serializes it (JSON, CSV, HTML). |
-| [`internal/mcpserver`](../internal/mcpserver) | Exposes `crawl` and `list_analyzers` over MCP. |
+| [`internal/report`](../internal/report) | Builds the `Report` and serializes it (JSON, CSV, HTML, and the styled `audit` HTML / `pdf` report). |
+| [`internal/preset`](../internal/preset) | Report presets: the analyzers and opt-in modes each audit runs, and the sections the audit report scores. See [Report presets](presets.md). |
+| [`internal/sitemapgen`](../internal/sitemapgen) | Turns a finished crawl into a generated `sitemap.xml` and the site-map tree the HTML report draws. |
+| [`internal/store`](../internal/store) / [`internal/diff`](../internal/diff) | Saved crawls (`--save`, `history`, `render`) and the comparison behind `compare`; see [Storage & comparison](storage.md). |
+| [`internal/redirectcheck`](../internal/redirectcheck) | Verifies a redirect-rule CSV export against a live site; backs `check-redirects` (see [Redirect check](redirect-check.md)). |
+| [`internal/htmlarchive`](../internal/htmlarchive) | `--save-html`: saves each crawled HTML page from the per-page hook, before the crawl drops it. |
+| [`internal/mcpserver`](../internal/mcpserver) | Exposes `crawl`, `audit`, `list_presets` and `list_analyzers` over MCP. |
 | [`internal/crawlrequest`](../internal/crawlrequest) | Maps a user-facing crawl request onto `config.Config`; the mapping shared by the MCP `crawl` tool and the web API. |
 | [`internal/webserver`](../internal/webserver) | REST API (start/poll/cancel/export crawls) plus the embedded web UI; see [Web UI guide](web.md). |
 
@@ -118,7 +123,8 @@ breadth-first walk:
   `DurationLimitReached` rather than discarded as an error.
 
 The engine produces a [`crawler.Result`](../internal/crawler/types.go): the list of pages
-(each with status, redirects, links, timing, parsed doc), the per-host robots data, and an
+(each with status, redirects, links, timing, and its body and parsed doc unless the crawl
+dropped them after the per-page hook), the per-host robots data, and an
 index for looking up a page by URL.
 
 Before the crawl, [`runner.Run`](../internal/runner/runner.go) runs a sitemap pre-pass:
@@ -145,12 +151,18 @@ mutate, or print. The [`Registry`](../internal/analyze/analyze.go) holds them in
 order, and `Select(enabled, disabled)` decides which run for a given crawl (see
 [Selecting analyzers](configuration.md#selecting-analyzers)). For per-page checks,
 `analyze.EachPage(result, fn)` runs a function over every page and concatenates the issues.
+Every registered analyzer also implements the streaming form, `analyze.PageAnalyzer`
+(`AnalyzePage` per page during the crawl, `Finish` once after it), which lets the crawl drop
+each page's body as soon as it has been analyzed; [`AGENTS.md`](../AGENTS.md#streaming-analyzers-analyzepageanalyzer)
+describes the contract.
 
 ## Adding an analyzer
 
 1. Create a package under `internal/analyze/<yourcheck>/`.
-2. Implement the `Analyzer` interface (use `analyze.EachPage` for per-page checks).
-3. Register it in [`runner.BuildRegistry`](../internal/runner/runner.go).
+2. Implement `analyze.PageAnalyzer`, so the check streams. A plain `Analyzer` still works,
+   but keeps every page's body in memory until the crawl ends.
+3. Register it in [`runner.BuildRegistry`](../internal/runner/runner.go), and add it to a
+   section of the `full` preset in [`internal/preset`](../internal/preset).
 4. Add a unit test with an HTML fixture under `testdata/`.
 
 No engine changes are needed — this is exactly how the
@@ -165,6 +177,8 @@ make build    # go build -o gocrawl ./cmd/gocrawl
 make test     # go test ./...
 make vet      # go vet ./...
 make lint     # golangci-lint run
+make check    # everything CI runs on the Go code; run before opening a PR
+make docs     # regenerate docs frontmatter links and the docs/README.md index
 ```
 
 CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs `go mod verify`,

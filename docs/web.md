@@ -5,7 +5,7 @@ scope: "Running `gocrawl serve`, the embedded browser UI, the REST API it's buil
 topic: "reference"
 status: "current"
 superseded_by: []
-updated: 2026-11-17
+updated: 2026-12-16
 depends_on: ["mcp.md", "output.md", "presets.md", "redirect-check.md"]
 sources: ["../internal/runner/runner.go", "../internal/webserver", "../cmd/gocrawl/serve.go", "../web", "../Dockerfile", "../web/src/fonts/OFL.txt", "../web/src/styles/tokens.css", "../web/src/theme.ts", "../web/scripts/contrast.mjs", "../web/src/styles/base.css", "../web/src", "../web/src/routes.ts", "../web/src/api/client.ts", "../web/src/api/crawls.ts", "../web/src/types/crawls.ts", "../internal/webserver/job.go", "../internal/jsonopts"]
 ---
@@ -124,7 +124,7 @@ release, use the version tag in place of `latest`).
 
 ```sh
 docker run --rm -p 127.0.0.1:8080:8080 -v gocrawl:/home/nonroot/.gocrawl \
-  ghcr.io/patience-dot-devl/gocrawl:latest
+  ghcr.io/patience-dot-devl/gocrawl:<version>
 ```
 
 - The container runs `gocrawl serve --addr 0.0.0.0:8080`, because a published port cannot
@@ -136,8 +136,8 @@ docker run --rm -p 127.0.0.1:8080:8080 -v gocrawl:/home/nonroot/.gocrawl \
 - `/home/nonroot/.gocrawl` holds the crawl store, `gui.json` and header profiles. Mount a
   volume there to keep them.
 - Any other subcommand works too. The report goes to stdout, so redirect it to a file on the
-  host: `docker run --rm ghcr.io/patience-dot-devl/gocrawl crawl https://example.com -f json >
-  report.json`.
+  host: `docker run --rm ghcr.io/patience-dot-devl/gocrawl:<version> crawl https://example.com
+  -f json > report.json`.
 - The image has no browser, so `--render headless` and **Log in with browser…** do not work in
   it.
 
@@ -272,14 +272,14 @@ JSON value is a `400`.
 | Method & path | Description |
 | --- | --- |
 | `GET /api/analyzers` | List available analyzers (same as `list_analyzers` over MCP). |
-| `GET /api/explanations` | Every issue code's what/impact/fix explanation, keyed by code — the same text baked into the HTML report, used by the live report view. |
+| `GET /api/explanations` | Every issue code's what/impact/fix explanation, as `{"explanations": {<code>: …}}` — the same text baked into the HTML report, used by the live report view. |
 | `POST /api/crawls` | Start a crawl. Body is JSON (`Content-Type: application/json` required) with the same field set as the [MCP `crawl` tool](mcp.md#crawl) (`url` required) plus `save: bool` to persist the report to the store when it finishes. Returns `202` with the job immediately; the crawl runs in the background. `429` when the running-crawl cap is reached. Optional `login_session` (web only, not MCP) names a captured browser login ([below](#logging-in-with-a-browser)) whose cookies become the crawl's `Cookie` header; `400` together with `cookie`, with `render: headless`, or for a different host than the seed, `404` for an unknown id, `409` when it isn't captured (or its cookies have expired). |
 | `GET /api/crawls` | List every job (in-memory, this process) merged with the store's saved history, newest first. Each item also carries `status_classes` (pages per status class: `2`, `3`, `4`, `5`, `x`), `tape_preview` (the crawl tape shortened to at most 160 characters, each standing for a run of pages and showing the worst status among them) and, when known, `sitemap_total` / `sitemap_fetched`. List items never carry the full tape. |
 | `GET /api/crawls/{id}` | One job's status, its live `progress` (see [Live progress](#live-progress)) and, once finished, its full `Report` (see [Output reference](output.md)). `?tape_from=N` returns only the tape characters from index `N`; a negative or non-numeric `N` is a `400`. Falls back to the store for an id that isn't a live job; saved crawls have no `progress`, but their report's `coverage.tape` / `tape_off` hold the same tape. An id that is neither (for example a crawl that was running when the server restarted) is a `404` with the fixed message `crawl not found` (never the store path). |
 | `POST /api/crawls/{id}/cancel` | Cancel a running crawl. Like Ctrl-C on the CLI, this doesn't error the crawl — it stops early and still returns whatever was fetched as a partial report (`Report.Coverage.Interrupted`), tracked here as job status `canceled`. |
 | `POST /api/crawls/{id}/pause` | Pause a running crawl: no new fetches start, requests already in flight finish. During the sitemap pre-pass the pause is queued and takes effect when crawling starts. `204`; `409` when the crawl isn't running or is already analyzing. |
 | `POST /api/crawls/{id}/resume` | Resume a paused crawl. JSON body, optional `rate` (requests per second, `> 0`) to continue at a new rate; `{}` keeps the current one. `204`; `409` when the crawl isn't paused. |
-| `GET /api/crawls/{id}/export?format=json\|csv\|html\|audit\|pdf` | Download the finished report in any of the formats gocrawl writes, via `report.For(format)`: `audit` is the styled [audit report](presets.md) and `pdf` the same as a PDF (needs Chrome or Chromium on the server). `409` for a live job that has no report yet (`crawl has not finished yet`) or that failed (`crawl failed, so there is no report to export`); `404` with the fixed message `crawl not found` for an id that is neither a live job nor a saved crawl. |
+| `GET /api/crawls/{id}/export?format=json\|csv\|html\|audit\|pdf` | Download the finished report in any of the formats gocrawl writes, via `report.For(format)`: `audit` is the styled [audit report](presets.md) and `pdf` the same as a PDF (needs Chrome or Chromium on the server). Without `format`, or with one it doesn't know, it sends JSON. `409` for a live job that has no report yet (`crawl has not finished yet`) or that failed (`crawl failed, so there is no report to export`); `404` with the fixed message `crawl not found` for an id that is neither a live job nor a saved crawl. |
 | `POST /api/sitemap-preview` | Find a site's sitemap without crawling. JSON body `{url, include, exclude, allow_subdomains}`; returns `{found, total, sources, via_robots}`, where `total` counts only sitemap URLs inside that scope. Respects robots.txt and sends the crawl's default User-Agent. The preview sends no credentials (no Basic Auth, cookie or custom headers), so a site gated behind them may report no sitemap. |
 | `GET /api/settings` | The UI's saved settings: `theme` (`dark`, `light` or `system`), `crawl_defaults` (a crawl request body that pre-fills the New crawl form), and the read-only `store_dir`. |
 | `PUT /api/settings` | Save `theme` and `crawl_defaults` (JSON). Written atomically to `~/.gocrawl/gui.json` with mode `0600`. `bearer_token`, `basic_auth`, `cookie`, inline `headers`, and user:password in the URL or proxy URLs are stripped before saving. `400` for an unknown theme or an unusable default. |

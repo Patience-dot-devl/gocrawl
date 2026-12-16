@@ -5,11 +5,13 @@ A highly-customizable, free and open-source (FOSS) website crawler for **SEO** a
 
 `gocrawl` walks a website concurrently and runs a pipeline of pluggable **analyzers**
 over every page — checking technical SEO, redirects, broken links, `robots.txt`,
-`sitemap.xml` coverage, structured data, and more — then writes a JSON, CSV, or HTML report.
+`sitemap.xml` coverage, structured data, and more — then writes a JSON, CSV, or HTML report,
+or a styled audit report as HTML or PDF.
 
-> **Status:** v0.6.0, actively developed. Twenty-five analyzers cover technical SEO, SEA,
-> AI-search, and CMS-specific checks; raw-HTML and headless (chromedp) rendering with
-> lab-mode Core Web Vitals; JSON/CSV/HTML reports; crawl storage & comparison over time; an
+> **Status:** 1.0.0-beta.4 (pre-release), actively developed. Twenty-five analyzers cover
+> technical SEO, SEA, AI-search, and CMS-specific checks; raw-HTML and headless (chromedp) rendering with
+> lab-mode Core Web Vitals; JSON/CSV/HTML reports and styled audit / PDF reports from ready-made
+> presets; crawl storage & comparison over time; an
 > MCP server; and a web app (`gocrawl serve`) with a REST API and embedded browser UI. The
 > design's whole point is that checks slot in as new analyzers without touching the engine —
 > see the [Roadmap](#roadmap) for what's next.
@@ -25,7 +27,8 @@ over every page — checking technical SEO, redirects, broken links, `robots.txt
   (Answer Engine and Generative Engine Optimization) — each an independent check on the same
   interface.
 - **Reports you can pipe or share.** JSON for tooling, CSV for spreadsheets, and a
-  self-contained HTML page (inline CSS, no JS) for handing to stakeholders.
+  self-contained HTML page (inline CSS and a small inline script) for handing to
+  stakeholders, or a scored audit report as print-ready HTML or PDF.
 
 ## Install
 
@@ -153,7 +156,7 @@ Full reference docs live in [`docs/`](docs/README.md):
 
 - [Configuration](docs/configuration.md) — every option, flag, env var, and default.
 - [Analyzers](docs/analyzers.md) — what each analyzer checks, with every issue code.
-- [Output / report](docs/output.md) — the JSON, CSV, and HTML report formats.
+- [Output / report](docs/output.md) — the JSON, CSV, HTML, audit and PDF report formats.
 - [Report presets](docs/presets.md) — ready-made SEO, GEO, site-health and SEA audits, and the styled audit / PDF report.
 - [MCP server](docs/mcp.md) — running as an MCP server and the tool schemas.
 - [Web UI](docs/web.md) — running `gocrawl serve`, the browser UI, and the REST API.
@@ -174,7 +177,8 @@ It exposes four tools:
 
 - **`crawl`** — run a crawl + analysis and return a structured JSON report. Arguments:
   `url` (required), `preset`, `depth`, `max_pages`, `concurrency`, `render`, `analyzers`,
-  `specialized`, `security_audit`, `respect_robots`, `subdomains`, `include`, `exclude`.
+  `specialized`, `security_audit`, `respect_robots`, `subdomains`, `include`, `exclude`, and
+  more (rate limits, authentication, headers, proxies; see [docs/mcp.md](docs/mcp.md)).
 - **`audit`** — run a [report preset](docs/presets.md) and write the styled audit HTML, PDF and
   JSON to files; returns their paths and a compact score summary.
 - **`list_presets`** / **`list_analyzers`** — list the presets and the analyzers.
@@ -218,7 +222,8 @@ report. See [Report presets](docs/presets.md#one-prompt-reports-from-claude-code
 gocrawl serve
 ```
 
-Starts an HTTP server on `:8080` (override with `--addr`) exposing a REST API to start,
+Starts an HTTP server on `127.0.0.1:8080` (override with `--addr`; a non-loopback address
+needs an access token, see [Exposure](docs/web.md#exposure)) exposing a REST API to start,
 poll, cancel, and export crawls, and serves the built-in browser UI at the same address — a
 form to start a crawl, a live-polling report view, and crawl history. See the full
 [Web UI guide](docs/web.md) for the API reference and how to build the frontend from source.
@@ -238,14 +243,14 @@ Key crawl options:
 | Max pages | `--max-pages` | Hard cap on pages crawled — the primary bound on crawl size |
 | Concurrency | `--concurrency` | Parallel fetch workers |
 | Rate limit | `--rate` | Max requests/second (0 = unlimited) |
-| Max duration | `--max-duration` | Wall-clock budget for the whole crawl, e.g. `90m` (0 = unlimited); on expiry the crawl stops early and still writes a partial report |
+| Max duration | `--max-duration` | Budget for active crawl time (paused time excluded), e.g. `90m` (0 = unlimited); on expiry the crawl stops early and still writes a partial report |
 | Adaptive delay | `--adaptive-delay` | Auto-slow the crawl on HTTP 429/503 (on by default; honors `Retry-After`) |
 | Verbose | `--verbose` / `-v` | Log each fetch and rate-limit change to stderr |
 | Rendering | `--render` | `raw` (default) or `headless` (chromedp — JS rendering + Core Web Vitals) |
 | Scope | `--include` / `--exclude` | URL regex filters |
 | Robots | `--respect-robots` | Obey `robots.txt` while crawling, including each host's `Crawl-delay` (capped at 60 s) |
 | Subdomains | `--subdomains` | Follow links to subdomains of the seed |
-| Output | `--out` / `--format` | File path and `json` / `csv` / `html` |
+| Output | `--out` / `--format` | File path and `json` / `csv` / `html` / `audit` / `pdf` |
 | Site map | `--sitemap` | Write a `sitemap.xml`; the HTML report also has a Site map tab that draws the crawl as a visual node-link diagram with issues per page |
 | Save HTML | `--save-html` | Also save every crawled HTML page, gzipped with an index, to a directory for later analysis ([details](docs/output.md#saved-html)) |
 | Analyzers | `--analyzers` | Comma-separated allow-list |
@@ -278,14 +283,14 @@ Twenty-five analyzers, run in registration order:
 | `wordpress` | **CMS** — WordPress detection: version disclosure, plugin/emoji/jQuery-Migrate bloat, default tagline, ugly permalinks, conflicting SEO plugins, indexable attachment/search/archive pages, multilingual/WPML setup, leaked ACF markup, and opt-in xmlrpc/user-enumeration/directory-listing/readme probes |
 | `shopify` | **CMS** — Shopify detection: per-template structured-data coverage, theme/app schema conflicts, flattened product variants, indexable utility/faceted URLs, collection-nested product paths without a canonical, and an opt-in `/products.json` exposure probe |
 | `utm` | **SEA** — UTM tagging on outbound links: partial/empty/duplicate params, casing |
-| `tracking` | **SEA** — marketing/analytics tags (GTM, GA4, UA, Google Ads, Meta Pixel); missing/duplicate installs |
+| `tracking` | **SEA** — marketing/analytics tags (GTM, GA4, UA, Google Ads, Meta Pixel, LinkedIn Insight, Bing UET, TikTok); missing/duplicate installs |
 | `datalayer` | **SEA** — GTM/dataLayer audit: snippet wiring, Consent Mode, event inventory, GA4 e-commerce validation, duplicate conversions, PII; runtime checks need `--render headless` |
 | `landing` | **SEA** — landing-page relevance: campaign-keyword alignment + indexability/HTTPS/title/H1 |
 | `consent` | **SEA / compliance** — CMP detection, Google Consent Mode v2 configuration, and the tracking cookies and beacons served *before* consent (the crawl never clicks a banner, so every visit is a pre-consent one); use `--render headless` for the full cookie jar |
 | `aeo` | **AI search** — Answer Engine Optimization: FAQ/HowTo structured data, question headings, concise answers, direct-answer lead, snippet-friendly formatting |
 | `geo` | **AI search** — Generative Engine Optimization: AI-crawler `robots.txt` policy, `/llms.txt` presence, author/date/main-content citability, JS-dependent content, quotable-data density |
 
-`seaurl` is a shared UTM-parsing helper used by `utm`/`tracking`, not a registered analyzer.
+`seaurl` is a shared UTM-parsing helper used by `utm`/`landing`, not a registered analyzer.
 
 The `aeo` direct-answer-lead and `geo` quotable-density checks, the `wordpress`
 security-endpoint probes, and the `shopify` `/products.json` exposure probe are **opt-in**
@@ -317,7 +322,7 @@ gocrawl crawl https://example.com --security-audit
 ## How it works
 
 ```
-seed URL ──▶ crawler engine ──▶ Result (pages, redirects, robots) ──▶ analyzer pipeline ──▶ report (json/csv/html)
+seed URL ──▶ crawler engine ──▶ Result (pages, redirects, robots) ──▶ analyzer pipeline ──▶ report (json/csv/html/audit/pdf)
               (concurrent,                                              (seo, links,
                scope + robots,                                          sitemap, …)
                redirect capture)

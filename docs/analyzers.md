@@ -5,7 +5,7 @@ scope: "What each of the twenty-five analyzers checks (technical SEO + SEA + AI 
 topic: "reference"
 status: "current"
 superseded_by: []
-updated: 2026-11-23
+updated: 2026-12-16
 depends_on: ["output.md", "configuration.md", "architecture.md", "roadmap.md"]
 sources: ["../internal/runner/runner.go", "../internal/analyze/seo/seo.go", "../internal/analyze/httpx/httpx.go", "../internal/analyze/links/links.go", "../internal/analyze/links/external.go", "../internal/analyze/robotscheck/robotscheck.go", "../internal/analyze/sitemap/sitemap.go", "../internal/analyze/structured/", "../internal/analyze/schemaorg/", "../internal/analyze/perf/perf.go", "../internal/analyze/images/images.go", "../internal/analyze/urls/urls.go", "../internal/analyze/security/", "../internal/analyze/pagination/pagination.go", "../internal/analyze/hreflang/hreflang.go", "../internal/analyze/amp/amp.go", "../internal/analyze/duplicates/duplicates.go", "../internal/analyze/content/content.go", "../internal/analyze/botwall/botwall.go", "../internal/analyze/wordpress/wordpress.go", "../internal/analyze/shopify/", "../internal/analyze/utm/utm.go", "../internal/analyze/tracking/tracking.go", "../internal/analyze/datalayer/datalayer.go", "../internal/analyze/landing/landing.go", "../internal/analyze/consent/", "../internal/analyze/aeo/aeo.go", "../internal/analyze/geo/geo.go"]
 ---
@@ -77,9 +77,9 @@ every page. (The analyzer's internal package is `httpx`; its registered name is 
 
 | Code | Severity | Triggered when | `data` |
 | --- | --- | --- | --- |
-| `http-fetch-error` | error | The page failed to fetch | — |
-| `http-server-error` | error | Status `>= 500` | `status` |
-| `http-client-error` | error | Status `400`–`499` | `status` |
+| `http-fetch-error` | error | The page failed to fetch | `found_on` |
+| `http-server-error` | error | Status `>= 500` | `status`, `found_on` |
+| `http-client-error` | error | Status `400`–`499` | `status`, `found_on` |
 | `http-redirect-loop` | error | A URL repeats in the redirect chain | `chain` |
 | `http-redirect-chain` | warning | More than one redirect before the final URL | `hops`, `chain` |
 | `http-redirect` | info | A single redirect | `to`, `status` |
@@ -88,7 +88,8 @@ every page. (The analyzer's internal package is `httpx`; its registered name is 
 | `http-mixed-content` | warning | HTTPS page loads `http://` subresources | `count`, `examples` |
 
 **Threshold:** slow-response fires above 2 seconds. Mixed-content reports up to 5 example
-URLs.
+URLs, and its `count` stops at 5 too. `found_on` is the page the URL was first linked from,
+when there is one (not on the seed).
 
 **Issue URL:** the three redirect codes are filed under the URL that was requested, because
 they describe the hop. Every other code is filed under the final URL the response came from,
@@ -177,9 +178,9 @@ are no longer read.
 | `sitemap-missing` | warning | No sitemap found at any candidate location: every candidate answered (for example 404), none parsed, and none was unreachable | — |
 | `sitemap-coverage` | info | Cross-check of sitemap URLs vs. crawled pages | `sitemap_urls`, `crawled_pages`, `crawled_not_in_sitemap`, `in_sitemap_not_crawled` |
 
-The coverage `data` lets you spot pages that are crawlable but missing from the sitemap
+The coverage `data` counts pages that are crawlable but missing from the sitemap
 (`crawled_not_in_sitemap`) and sitemap entries that weren't reached in the crawl
-(`in_sitemap_not_crawled`).
+(`in_sitemap_not_crawled`). They are counts, not URL lists.
 
 ---
 
@@ -425,7 +426,8 @@ unlike the `wordpress` analyzer's `--specialized` probes.
 
 Everything it looks at is host-wide server configuration, so **findings are emitted once per
 host**, reported against the first page crawled on that host, rather than repeating on every
-page. Cookie findings are reported once per distinct cookie name.
+page. Cookie findings are reported once per distinct cookie name, against the page that first
+set the cookie.
 
 **TLS and certificates.** Read from the handshake behind each response.
 
@@ -515,7 +517,8 @@ validates each cluster (a two-pass analyzer, since reciprocity compares pages to
 | `hreflang-missing-self` | info | No entry in the cluster points back to the page's own URL | — |
 | `hreflang-no-return-link` | warning | A page references a crawled target that does not link back (no reciprocal annotation) | `target` |
 
-> Valid codes match `xx` or `xx-XX` (plus `x-default`). Reciprocity and self-reference checks
+> Valid codes are well-formed BCP 47 language tags, such as `en`, `en-GB`, `es-419` or
+> `zh-Hant` (plus `x-default`). Reciprocity and self-reference checks
 > resolve hrefs against the crawled page set, so they cover internally-reachable language
 > variants best.
 
@@ -602,8 +605,9 @@ First fingerprints WordPress from the crawled HTML (generator meta tag, `/wp-con
 `/wp-includes/`, `/wp-json/` asset paths, the `X-Pingback` header, and the `api.w.org` REST
 discovery `Link`); on a non-WordPress site it stays completely silent. Because most fingerprints
 live in the shared header/footer template and repeat on every page, the passive findings are
-aggregated and emitted **once per site** (issue `url` is the site base URL); only the ugly-
-permalink check is per page.
+aggregated and emitted **once per site** (issue `url` is the site base URL). The ugly-permalink,
+language (`wp-i18n-lang-query-param`, `wp-html-lang-mismatch`), leaked-ACF-markup and
+`wp-indexable-*` checks are per page, and each `--specialized` probe finding names the probed URL.
 
 | Code | Severity | Triggered when | `data` |
 | --- | --- | --- | --- |
@@ -826,7 +830,7 @@ page's network beacons):
 | `datalayer-events` | info | Inventory of every event pushed, with per-event counts | `events` |
 | `datalayer-page-view-missing` | warning | The dataLayer has events but no `page_view`/GTM lifecycle event, and no gtag config implying GA4 auto page_view | — |
 | `datalayer-ecommerce-event-invalid` | warning | A GA4 e-commerce event (`purchase`, `add_to_cart`, …) is missing required parameters | `event`, `missing` |
-| `datalayer-param-type` | warning | An e-commerce parameter has the wrong type (`value` not numeric, `currency` not ISO-4217, `items` not a non-empty array) | `event`, `param`, `want`, `got` |
+| `datalayer-param-type` | warning | An e-commerce parameter has the wrong type (`value` not numeric, `currency` not ISO-4217, `items` not a non-empty array) | `event`, `param`, `want`, `got` (`want` / `got` absent for `items`) |
 | `datalayer-duplicate-event` | warning | A conversion event (`purchase`, `generate_lead`, …) fired more than once | `event`, `count` |
 | `datalayer-duplicate-transaction` | warning | The same purchase `transaction_id` fired more than once | `transaction_id`, `count` |
 | `datalayer-pii` | warning | An email (anywhere) or a phone-shaped value under a phone-like key was pushed into the dataLayer | `kind`, `key`, `value` (redacted) |
@@ -900,7 +904,8 @@ denying inside it is a legitimate configuration.
 
 Roughly 20 CMPs are recognised (Cookiebot, OneTrust, Usercentrics, CookieYes, Cookie-Script,
 Complianz, Didomi, Iubenda, Termly, Osano, Sourcepoint, TrustArc, Quantcast, Axeptio,
-CookieFirst, Borlabs, Real Cookie Banner, Klaro, tarteaucitron, Cookie Notice), with a generic
+CookieFirst, Borlabs, Real Cookie Banner, Klaro, tarteaucitron, Cookie Notice, Cookie
+Information, Google Funding Choices), with a generic
 IAB TCF fallback for the long tail — any TCF-compliant CMP exposes `__tcfapi`.
 
 ### Pre-consent behaviour
@@ -948,8 +953,8 @@ IAB TCF fallback for the long tail — any TCF-compliant CMP exposes `__tcfapi`.
 
 Source: [`internal/analyze/aeo/aeo.go`](../internal/analyze/aeo/aeo.go). A static, per-page
 check that runs on every HTML `200` page. It scores how readily the page can be surfaced as a
-direct answer in featured snippets, "People Also Ask", and voice results. A heading counts as
-a **question** when it ends with `?` or opens with an interrogative (how, what, why, …).
+direct answer in featured snippets, "People Also Ask", and voice results. An `<h2>` or `<h3>`
+counts as a **question** when it ends with `?` or opens with an interrogative (how, what, why, …).
 
 | Code | Severity | Triggered when | `data` |
 | --- | --- | --- | --- |
@@ -1031,7 +1036,8 @@ The same `specialized` flag also enables the `wordpress` analyzer's active endpo
 (the ⚙︎ codes above: `wp-xmlrpc-enabled`, `wp-user-enumeration-rest`,
 `wp-user-enumeration-author`, `wp-directory-listing`, `wp-readme-exposed`). These issue extra
 HTTP requests to well-known WordPress paths, so they are gated behind the same opt-in; the
-analyzer's detection and passive checks always run.
+analyzer's detection and passive checks always run. It also enables the `shopify` analyzer's
+`/products.json` probe (`shopify-products-json-exposed`), on Shopify sites only.
 
 ---
 
@@ -1049,4 +1055,5 @@ the crash as one issue in place of that analyzer's findings:
 Every check implements the `analyze.Analyzer` interface, and new analyzers slot in without
 touching the crawl engine. See [Architecture](architecture.md#adding-an-analyzer) and
 [CONTRIBUTING.md](../CONTRIBUTING.md#adding-a-new-analyzer). This is the same seam through
-which the [SEA analyzers](roadmap.md) (`utm`, `tracking`, `landing`) were added.
+which the [SEA analyzers](roadmap.md) (`utm`, `tracking`, `datalayer`, `landing`, `consent`)
+were added.

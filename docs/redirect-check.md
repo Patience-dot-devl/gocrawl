@@ -5,7 +5,7 @@ scope: "Checking a HubSpot-style redirect-rule CSV export against a live site wi
 topic: "reference"
 status: "current"
 superseded_by: []
-updated: 2026-10-13
+updated: 2026-12-16
 depends_on: ["web.md"]
 sources: []
 ---
@@ -67,7 +67,8 @@ The input CSV is echoed back with these columns appended:
 | `verdict` | `ok` / `warning` / `error` / `skipped-external` / `skipped-dynamic` |
 | `notes` | Every finding that contributed to the verdict, semicolon-separated |
 
-A row is flagged `error` when: the source can't be fetched, the source no longer redirects
+A row is flagged `error` when: the source can't be fetched, the source ends in a 4xx/5xx
+(after following any redirects), the source no longer redirects
 and `Disable if page exists` is `FALSE`, the source redirects somewhere other than the
 expected target, or the target itself returns a 4xx/5xx. A row is flagged `warning` when the
 source no longer redirects but `Disable if page exists` is `TRUE` (HubSpot's own suppression —
@@ -77,10 +78,8 @@ worth a look, not necessarily broken), the source is still listed in the sitemap
 ## In the web UI
 
 `gocrawl serve` runs the same check as a background job behind a REST API
-(`/api/redirect-checks`, described in the [web UI guide](web.md)). The **Redirects** view that
-drives it lands with the rest of the new web views; until then the API is available but the
-page is still a placeholder. Once it lands: open **Redirects**, choose the CSV, enter
-the domain, and select **Check redirects**. The check runs as a background job with a progress
+(`/api/redirect-checks`, described in the [web UI guide](web.md)). To use it, open the
+**Redirects** view, choose the CSV, enter the domain, and select **Check redirects**. The check runs as a background job with a progress
 bar. When it finishes, the results table can be filtered by verdict and scope, and **Export
 CSV** downloads the same file `--output` writes. The flags map to form fields: `--sitemap-url`,
 `--rate`, `--concurrency` and `--adaptive-delay`. `--timeout` and `--user-agent` keep their

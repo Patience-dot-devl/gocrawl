@@ -6,6 +6,22 @@ All notable changes to `gocrawl` are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- The Claude Code plugin's version now follows the gocrawl release (`1.0.0-beta.4`), so Claude
+  Code offers the update; it stayed pinned at `0.1.0` before. The release steps in
+  `CONTRIBUTING.md` now include bumping it.
+- The `site-report` skill no longer suggests the Docker `latest` tag, which doesn't exist while
+  every release is a pre-release, and says that the `geo` preset also runs the specialized
+  probes.
+- Documentation brought up to date with the code: every config key has a `GOCRAWL_*`
+  environment variable (the configuration guide said only some did); `--save` / `--store-dir`
+  are in the options table; the `audit` and `pdf` formats, the MCP `audit` / `list_presets`
+  tools and the beta.4 features are in the README, architecture guide and roadmap; the issue
+  codes in the output and MCP examples are the real ones; the Docker examples use a version
+  tag; and a dozen smaller corrections to the analyzer, MCP, web API and redirect-check
+  references.
+
 ## [1.0.0-beta.4] - 2026-12-09
 
 ### Added
