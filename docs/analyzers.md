@@ -1,13 +1,13 @@
 ---
 id: "analyzers"
 title: "Analyzers"
-scope: "What each of the twenty-five analyzers checks (technical SEO + SEA + AI search + WordPress + Shopify), with every issue code, severity, threshold, and `data` field."
+scope: "What each of the twenty-six analyzers checks (technical SEO + SEA + AI search + WordPress + Shopify + custom extraction), with every issue code, severity, threshold, and `data` field."
 topic: "reference"
 status: "current"
 superseded_by: []
-updated: 2026-11-23
+updated: 2026-12-16
 depends_on: ["output.md", "configuration.md", "architecture.md", "roadmap.md"]
-sources: ["../internal/runner/runner.go", "../internal/analyze/seo/seo.go", "../internal/analyze/httpx/httpx.go", "../internal/analyze/links/links.go", "../internal/analyze/links/external.go", "../internal/analyze/robotscheck/robotscheck.go", "../internal/analyze/sitemap/sitemap.go", "../internal/analyze/structured/", "../internal/analyze/schemaorg/", "../internal/analyze/perf/perf.go", "../internal/analyze/images/images.go", "../internal/analyze/urls/urls.go", "../internal/analyze/security/", "../internal/analyze/pagination/pagination.go", "../internal/analyze/hreflang/hreflang.go", "../internal/analyze/amp/amp.go", "../internal/analyze/duplicates/duplicates.go", "../internal/analyze/content/content.go", "../internal/analyze/botwall/botwall.go", "../internal/analyze/wordpress/wordpress.go", "../internal/analyze/shopify/", "../internal/analyze/utm/utm.go", "../internal/analyze/tracking/tracking.go", "../internal/analyze/datalayer/datalayer.go", "../internal/analyze/landing/landing.go", "../internal/analyze/consent/", "../internal/analyze/aeo/aeo.go", "../internal/analyze/geo/geo.go"]
+sources: ["../internal/runner/runner.go", "../internal/analyze/seo/seo.go", "../internal/analyze/httpx/httpx.go", "../internal/analyze/links/links.go", "../internal/analyze/links/external.go", "../internal/analyze/robotscheck/robotscheck.go", "../internal/analyze/sitemap/sitemap.go", "../internal/analyze/structured/", "../internal/analyze/schemaorg/", "../internal/analyze/perf/perf.go", "../internal/analyze/images/images.go", "../internal/analyze/urls/urls.go", "../internal/analyze/security/", "../internal/analyze/pagination/pagination.go", "../internal/analyze/hreflang/hreflang.go", "../internal/analyze/amp/amp.go", "../internal/analyze/duplicates/duplicates.go", "../internal/analyze/content/content.go", "../internal/analyze/botwall/botwall.go", "../internal/analyze/wordpress/wordpress.go", "../internal/analyze/shopify/", "../internal/analyze/utm/utm.go", "../internal/analyze/tracking/tracking.go", "../internal/analyze/datalayer/datalayer.go", "../internal/analyze/landing/landing.go", "../internal/analyze/consent/", "../internal/analyze/aeo/aeo.go", "../internal/analyze/geo/geo.go", "../internal/analyze/extract/"]
 ---
 # Analyzer reference
 
@@ -15,12 +15,13 @@ An **analyzer** is a single, self-contained check. Each one consumes the crawl r
 emits zero or more [`Issue`](output.md#issue) values. An issue has a `severity`
 (`error`, `warning`, or `info`), a stable `code`, a `message`, and an optional `data` map.
 
-gocrawl ships twenty-five analyzers, run in this registration order
+gocrawl ships twenty-six analyzers, run in this registration order
 ([`runner.BuildRegistry`](../internal/runner/runner.go)):
 the technical/on-page set `seo`, `redirects`, `links`, `robots`, `sitemap`, `structured`,
 `perf`, `images`, `urls`, `security`, `pagination`, `hreflang`, `amp`, `duplicates`,
 `content`, `botwall`, the CMS-specific `wordpress` and `shopify`, the SEA analyzers `utm`,
-`tracking`, `datalayer`, `landing`, `consent`, and the AI-search analyzers `aeo`, `geo`.
+`tracking`, `datalayer`, `landing`, `consent`, the AI-search analyzers `aeo`, `geo`, and
+`extract`, which runs your own extraction rules and does nothing without them.
 
 List them at any time:
 
@@ -1002,6 +1003,31 @@ page.
 >
 > ⚙︎ `geo-low-quotable-density` is an **opt-in specialized check**, off by default. See
 > [the note below](#specialized-ai-search-checks).
+
+---
+
+## `extract` — custom extraction rules
+
+Source: [`internal/analyze/extract/`](../internal/analyze/extract/). Runs the CSS-selector and
+regex rules you configure under `extract.rules` or with `--extract` (see
+[Custom extraction](configuration.md#custom-extraction)) on every HTML page with a 2xx status,
+and lists the values each rule found per URL in the report: the JSON `extractions` field, the
+HTML report's Extraction tab, and `--extract-csv` (see [Extracted values](output.md#extracted-values)).
+The values are data, not issues. Without rules the analyzer does nothing; with rules it runs
+even when a preset or `analyzers.enabled` leaves it out, unless `analyzers.disabled` names it.
+
+A rule becomes a check with `required` or `forbidden`:
+
+| Code | Severity | Triggered when | `data` |
+| --- | --- | --- | --- |
+| `extract-missing` | the rule's `severity` (default warning) | A `required` rule found nothing on a page it applies to (no match, no element with the attribute, or a count of zero) | `rule`, `instance` |
+| `extract-forbidden` | the rule's `severity` (default warning) | A `forbidden` rule found something on a page it applies to | `rule`, `instance`, `values` |
+
+> A page a rule applies to is a 2xx HTML page whose URL matches the rule's `urls` pattern (every
+> page when it has none). `instance` holds the rule name, so `gocrawl compare` keeps one finding
+> per rule when several fail on one page. Under `--render headless` rules read the rendered
+> page; `source: raw` reads the HTML as served, which is how to assert that a value is in the
+> server response rather than added by JavaScript.
 
 ---
 

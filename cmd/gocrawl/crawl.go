@@ -35,6 +35,8 @@ func newCrawlCmd() *cobra.Command {
 	f.StringP("format", "f", "", "output format: json, csv, html, audit (styled report), or pdf (styled report; needs Chrome/Chromium)")
 	f.StringP("preset", "p", "", "report preset: seo, geo, site-health, sea, or full (see `gocrawl presets`); picks the analyzers and shapes the audit/pdf report")
 	f.String("sitemap", "", "also write a standard sitemap.xml of crawled pages to this path")
+	f.StringArray("extract", nil, "custom extraction rule NAME=KIND:EXPR (repeatable); KIND is css, css@ATTR, css-html, css-count, regex or regex-count, e.g. --extract 'h1=css:h1'")
+	f.String("extract-csv", "", "also write the custom extraction values to this path as a CSV (one row per page, one column per rule)")
 	f.String("list", "", "list mode: crawl only the URLs in this file (one per line, # for comments; - reads stdin) and follow no links")
 	f.Bool("from-sitemap", false, "list mode: crawl only the URLs in the site's sitemap and follow no links")
 	f.String("fail-on", "", "exit with a non-zero status, after writing the report, if any issue is at or above this severity: error, warning, or info")
@@ -90,6 +92,14 @@ func runCrawl(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	applyFlagOverrides(cmd, &cfg)
+	rules, _ := cmd.Flags().GetStringArray("extract")
+	for _, r := range rules {
+		rule, err := config.ParseExtractFlag(r)
+		if err != nil {
+			return err
+		}
+		cfg.Extract.Rules = append(cfg.Extract.Rules, rule)
+	}
 	if path, _ := cmd.Flags().GetString("list"); path != "" {
 		urls, err := readURLList(path, cmd.InOrStdin())
 		if err != nil {
@@ -221,6 +231,9 @@ func applyFlagOverrides(cmd *cobra.Command, cfg *config.Config) {
 	}
 	if f.Changed("sitemap") {
 		cfg.Output.SitemapPath, _ = f.GetString("sitemap")
+	}
+	if f.Changed("extract-csv") {
+		cfg.Output.ExtractCSV, _ = f.GetString("extract-csv")
 	}
 	if f.Changed("from-sitemap") {
 		cfg.Crawl.FromSitemap, _ = f.GetBool("from-sitemap")
