@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestDocsUpdatedBumped checks that a document under docs/ whose content changed since the
@@ -16,7 +17,11 @@ import (
 //
 // The base is GOCRAWL_DOCS_BASE, or origin/main by default. The test compares the working tree
 // with the merge base of HEAD and that ref, so it also sees uncommitted edits. It skips when
-// git or the base ref is missing (a shallow clone, a tarball).
+// git or the base ref is missing (a shallow clone, a tarball), unless GOCRAWL_DOCS_REQUIRE_BASE
+// is set, as CI's Linux job does, so losing the full checkout there can't turn it off quietly.
+//
+// A date that is already today's on the base is fine: a document dated today can be edited
+// again the same day.
 func TestDocsUpdatedBumped(t *testing.T) {
 	base := os.Getenv("GOCRAWL_DOCS_BASE")
 	if base == "" {
@@ -28,14 +33,18 @@ func TestDocsUpdatedBumped(t *testing.T) {
 	}
 	mergeBase, err := git("merge-base", "HEAD", base)
 	if err != nil {
+		if os.Getenv("GOCRAWL_DOCS_REQUIRE_BASE") != "" {
+			t.Fatalf("no merge base with %s to compare docs against, and GOCRAWL_DOCS_REQUIRE_BASE is set: %v", base, err)
+		}
 		t.Skipf("no merge base with %s to compare docs against (set GOCRAWL_DOCS_BASE): %v", base, err)
 	}
 	mergeBase = strings.TrimSpace(mergeBase)
-	changed, err := git("diff", "--name-only", mergeBase, "--", "docs")
+	changed, err := git("diff", "-z", "--name-only", mergeBase, "--", "docs")
 	if err != nil {
 		t.Fatalf("git diff: %v", err)
 	}
-	for _, rel := range strings.Fields(changed) {
+	today := time.Now().UTC().Format("2006-01-02")
+	for _, rel := range strings.Split(changed, "\x00") {
 		if !strings.HasSuffix(rel, ".md") || rel == docsIndex {
 			continue
 		}
@@ -55,7 +64,7 @@ func TestDocsUpdatedBumped(t *testing.T) {
 		if oldBody == curBody && reflect.DeepEqual(authored(oldFM), authored(curFM)) {
 			continue
 		}
-		if was, is := oldFM.scalars["updated"], curFM.scalars["updated"]; is <= was {
+		if was, is := oldFM.scalars["updated"], curFM.scalars["updated"]; is < was || (is == was && was != today) {
 			t.Errorf("%s: content changed since %s but `updated` is still %s; set it to today's date", rel, base, is)
 		}
 	}

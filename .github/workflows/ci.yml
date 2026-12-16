@@ -57,6 +57,9 @@ jobs:
           fi
 
       - name: Test
+        env:
+          # Fail instead of skip if the full history (fetch-depth: 0 above) goes missing.
+          GOCRAWL_DOCS_REQUIRE_BASE: "1"
         run: go test -race ./...
 
   # The release ships Windows and macOS binaries, and cmd/gocrawl has OS-specific code (PATH

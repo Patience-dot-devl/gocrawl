@@ -279,8 +279,9 @@ Tests enforce the parts of the docs that drift most:
   link resolves, including its `#fragment`, checked against the target's headings as GitHub
   slugs them (`internal/repocheck`);
 - a document under `docs/` whose content changed since `origin/main` has a newer `updated`
-  date (`TestDocsUpdatedBumped`; set `GOCRAWL_DOCS_BASE` to compare with another ref; it skips
-  without git history, so CI's Linux job checks out the full history);
+  date, or keeps a date that is already today's (`TestDocsUpdatedBumped`; set
+  `GOCRAWL_DOCS_BASE` to compare with another ref; it skips without git history, so CI's Linux
+  job checks out the full history and sets `GOCRAWL_DOCS_REQUIRE_BASE` to fail instead);
 - no tracked text file holds something that looks like a credential (`TestNoSecrets`). Mark
   a false positive with `repocheck:allow-secret` on its line.
 
