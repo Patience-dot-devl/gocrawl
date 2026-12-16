@@ -139,7 +139,7 @@ config / report / MCP surface produced 28 verified findings, since fixed across 
   `<link>` rels and cover `iframe`/`video`/`source` et al.; gzip and truncated sitemaps are
   handled.
 - **CLI & robustness** — SIGINT produces a partial report instead of losing the crawl;
-  `--max-duration` bounds wall-clock time the same way; all config keys resolve from env
+  `--max-duration` bounds active crawl time the same way; all config keys resolve from env
   vars; file outputs are atomic (`internal/atomicfile`); the `gocrawl init` template was
   refreshed; `gocrawl render` accepts store IDs; a frontier worker pool bounds goroutines
   and gives true BFS; page bodies/DOMs are released after reporting to bound memory.

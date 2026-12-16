@@ -12,8 +12,7 @@ All notable changes to `gocrawl` are documented here. The format is based on
   Code offers the update; it stayed pinned at `0.1.0` before. The release steps in
   `CONTRIBUTING.md` now include bumping it.
 - The `site-report` skill no longer suggests the Docker `latest` tag, which doesn't exist while
-  every release is a pre-release, and says that the `geo` preset also runs the specialized
-  probes.
+  every release is a pre-release.
 - Documentation brought up to date with the code: every config key has a `GOCRAWL_*`
   environment variable (the configuration guide said only some did); `--save` / `--store-dir`
   are in the options table; the `audit` and `pdf` formats, the MCP `audit` / `list_presets`

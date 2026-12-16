@@ -39,8 +39,8 @@ deliver the file. You do not write the report yourself.
   | full audit, everything, "complete" report | `full` |
 
   If it's ambiguous, use `seo` and say so in one line. Several presets mean one crawl per preset.
-  `geo` and `full` turn on the specialized checks, which include active WordPress security
-  probes and a Shopify `/products.json` probe; use `full` only when the user asks for everything.
+  `full` runs active WordPress security probes and a Shopify `/products.json` probe; use it only
+  when the user asks for everything.
 - **Output**: if they say **PDF**, produce a PDF. Otherwise produce the styled HTML report and,
   if an `Artifact` tool is available, publish it as an artifact. They may ask for both.
 
