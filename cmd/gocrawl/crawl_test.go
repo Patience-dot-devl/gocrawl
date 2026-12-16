@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/Patience-dot-devl/gocrawl/internal/crawldb"
 )
 
 func newBasicAuthServer(t *testing.T, user, pass string) *httptest.Server {
@@ -330,5 +332,46 @@ func TestCrawlBearerTokenConflictsWithBasicAuth(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "tok-secret") {
 		t.Errorf("error %q leaks the token", err)
+	}
+}
+
+// `gocrawl crawl --save` keeps the crawl database next to the saved report, under the same
+// ID, and the seed's credentials reach neither file.
+func TestCrawlSaveKeepsCrawlDB(t *testing.T) {
+	ts := newBasicAuthServer(t, "alice", "s3cret")
+	defer ts.Close()
+	storeDir := t.TempDir()
+
+	cmd := newCrawlCmd()
+	for flag, value := range map[string]string{"out": filepath.Join(t.TempDir(), "report.json"), "save": "true", "store-dir": storeDir} {
+		if err := cmd.Flags().Set(flag, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd.SetContext(context.Background())
+	if err := runCrawl(cmd, []string{"http://alice:s3cret@" + strings.TrimPrefix(ts.URL, "http://")}); err != nil {
+		t.Fatalf("runCrawl: %v", err)
+	}
+
+	files, _ := filepath.Glob(filepath.Join(storeDir, "*", "*"))
+	if len(files) != 2 || !strings.HasSuffix(files[0], ".db") || files[1] != strings.TrimSuffix(files[0], ".db")+".json" {
+		t.Fatalf("store holds %v, want <id>.db and <id>.json", files)
+	}
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), "s3cret") {
+			t.Errorf("%s holds the seed's password", f)
+		}
+	}
+	r, err := crawldb.Open(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	if pages, err := r.Pages(); err != nil || len(pages) != 1 || pages[0].Title != "Authenticated Home Page" {
+		t.Errorf("crawl database pages = %+v (%v), want the one authenticated page", pages, err)
 	}
 }

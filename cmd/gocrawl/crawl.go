@@ -10,6 +10,7 @@ import (
 
 	"github.com/Patience-dot-devl/gocrawl/internal/atomicfile"
 	"github.com/Patience-dot-devl/gocrawl/internal/config"
+	"github.com/Patience-dot-devl/gocrawl/internal/crawldb"
 	"github.com/Patience-dot-devl/gocrawl/internal/crawler"
 	"github.com/Patience-dot-devl/gocrawl/internal/preset"
 	"github.com/Patience-dot-devl/gocrawl/internal/report"
@@ -115,7 +116,27 @@ func runCrawl(cmd *cobra.Command, args []string) error {
 		cfg.Crawl.BasicAuth = user + ":" + pass
 	}
 
-	rep, err := runner.Run(cmd.Context(), cfg, seed)
+	// --save also keeps the crawl database (internal/crawldb), written while the crawl runs. It
+	// is an extra: when it cannot be written, the crawl and its report go ahead without it.
+	save, _ := cmd.Flags().GetBool("save")
+	var (
+		st *store.Store
+		db *crawldb.DB
+	)
+	if save {
+		st = store.New(cfg.Store.Dir)
+		if db, err = st.CreateCrawlDB(seed); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: not writing a crawl database: %v\n", err)
+			db = nil
+		}
+	}
+	defer func() {
+		if db != nil {
+			_ = db.Remove() // not handed to the store: the crawl or its save failed
+		}
+	}()
+
+	rep, err := runner.Run(cmd.Context(), cfg, seed, runner.WithCrawlDB(db, resolveVersion()))
 	if err != nil {
 		return err
 	}
@@ -123,12 +144,21 @@ func runCrawl(cmd *cobra.Command, args []string) error {
 	if err := writeReport(cfg, rep); err != nil {
 		return err
 	}
-	if save, _ := cmd.Flags().GetBool("save"); save {
-		id, err := store.New(cfg.Store.Dir).Save(rep)
+	if save {
+		id, err := st.Save(rep)
 		if err != nil {
 			return fmt.Errorf("saving crawl to store: %w", err)
 		}
 		fmt.Fprintf(os.Stderr, "Saved crawl %s\n", id)
+		if db != nil {
+			attached := db
+			db = nil
+			if path, err := st.AttachCrawlDB(id, attached); err != nil {
+				fmt.Fprintf(os.Stderr, "warning: crawl database not saved: %v\n", err)
+			} else {
+				fmt.Fprintf(os.Stderr, "Saved crawl database %s\n", path)
+			}
+		}
 	}
 	for _, note := range rep.Notes {
 		fmt.Fprintln(os.Stderr, "note:", note)

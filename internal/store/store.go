@@ -6,12 +6,18 @@
 // Layout:
 //
 //	<root>/<host>/<timestamp>.json
+//	<root>/<host>/<timestamp>.db     the crawl database (internal/crawldb), when one was written
 //
 // e.g. ~/.gocrawl/crawls/example.com/20260630T120000Z.json. The crawl ID is the
 // "<host>/<timestamp>" stem — sortable (newest = lexicographically greatest) and readable.
+//
+// A crawl database is written while its crawl runs, before the crawl's ID is known, so it
+// starts as <root>/<host>/inprogress-<random>.db and AttachCrawlDB renames it once the report
+// is saved. A crawl that is killed leaves its in-progress file behind.
 package store
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"fmt"
@@ -24,6 +30,7 @@ import (
 	"time"
 
 	"github.com/Patience-dot-devl/gocrawl/internal/atomicfile"
+	"github.com/Patience-dot-devl/gocrawl/internal/crawldb"
 	"github.com/Patience-dot-devl/gocrawl/internal/crawler"
 	"github.com/Patience-dot-devl/gocrawl/internal/report"
 )
@@ -116,6 +123,44 @@ func (s *Store) Load(id string) (*report.Report, error) {
 
 func (s *Store) pathForID(id string) (string, error) {
 	return safeJoin(s.root, filepath.FromSlash(id)+".json")
+}
+
+// CreateCrawlDB creates the crawl database for a crawl of seed that is about to run, under a
+// temporary name in seed's host folder. Pass it to runner.WithCrawlDB; after the report is
+// saved, AttachCrawlDB gives it the crawl's ID. When the crawl is not saved, call its Remove.
+func (s *Store) CreateCrawlDB(seed string) (*crawldb.DB, error) {
+	host := hostOf(seed)
+	if host == "" {
+		host = "unknown-host"
+	}
+	dir, err := safeJoin(s.root, host)
+	if err != nil {
+		return nil, fmt.Errorf("invalid host in seed %q: %w", seed, err)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	return crawldb.Create(filepath.Join(dir, "inprogress-"+rand.Text()+".db"))
+}
+
+// AttachCrawlDB closes db and moves it next to the saved report with ID id, as <id>.db, and
+// returns its new path. When a write to db failed, it deletes db and returns that error: a
+// crawl database is never kept with gaps in it.
+func (s *Store) AttachCrawlDB(id string, db *crawldb.DB) (string, error) {
+	if err := db.Close(); err != nil {
+		_ = db.Remove()
+		return "", err
+	}
+	dst, err := safeJoin(s.root, filepath.FromSlash(id)+".db")
+	if err != nil {
+		_ = db.Remove()
+		return "", err
+	}
+	if err := os.Rename(db.Path(), dst); err != nil {
+		_ = db.Remove()
+		return "", err
+	}
+	return dst, nil
 }
 
 // List returns every saved crawl, newest first. An optional host filters to one site

@@ -37,6 +37,7 @@ import (
 	"github.com/Patience-dot-devl/gocrawl/internal/analyze/utm"
 	"github.com/Patience-dot-devl/gocrawl/internal/analyze/wordpress"
 	"github.com/Patience-dot-devl/gocrawl/internal/config"
+	"github.com/Patience-dot-devl/gocrawl/internal/crawldb"
 	"github.com/Patience-dot-devl/gocrawl/internal/crawler"
 	"github.com/Patience-dot-devl/gocrawl/internal/htmlarchive"
 	"github.com/Patience-dot-devl/gocrawl/internal/render"
@@ -241,11 +242,22 @@ func Run(ctx context.Context, cfg config.Config, seed string, runOpts ...RunOpti
 	})
 	analyzers, skipped := planAnalyzers(reg, cfg.Analyzers, cfg.Crawl.StripQuery)
 	pipeline := analyze.NewPipeline(analyzers)
+	db := settings.crawlDB
+	var dbCrawl crawldb.Crawl
+	if db != nil {
+		dbCrawl = startCrawlRow(cfg, opts, seed, settings.version, analyzers)
+		db.Start(dbCrawl)
+	}
 	hook := pipeline.OnPage
-	if archive != nil {
+	if archive != nil || db != nil {
 		hook = func(ctx context.Context, p *crawler.Page) {
 			pipeline.OnPage(ctx, p)
-			archive.Save(p)
+			if archive != nil {
+				archive.Save(p)
+			}
+			if db != nil {
+				db.AddPage(pageRow(p))
+			}
 		}
 	}
 	engine.SetPageHook(hook, pipeline.Streams())
@@ -320,6 +332,9 @@ func Run(ctx context.Context, cfg config.Config, seed string, runOpts ...RunOpti
 			return nil, fmt.Errorf("writing sitemap.xml: %w", err)
 		}
 		rep.Notes = append(rep.Notes, fmt.Sprintf("sitemap.xml written to %s (%d URLs)", cfg.Output.SitemapPath, len(rep.SiteMap.Entries)))
+	}
+	if db != nil {
+		db.Finish(finishCrawlRow(dbCrawl, result, rep), inlinkCounts(result), issueRows(result, rep.Issues))
 	}
 	return rep, nil
 }
