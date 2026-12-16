@@ -115,8 +115,8 @@ analyzers:
   enabled: []
   disabled: []
   # Turn on the opt-in specialized checks (off by default): the lower-confidence AI-search
-  # heuristics (aeo-no-answer-lead, geo-low-quotable-density) and the WordPress
-  # security-endpoint probes.
+  # heuristics (aeo-no-answer-lead, geo-low-quotable-density), the WordPress
+  # security-endpoint probes, and the Shopify /products.json probe.
   specialized: false
   # Turn on the opt-in security audit (off by default): TLS protocol and certificate checks,
   # Set-Cookie attribute hygiene, and response-header policy. Passive — it reads the crawl's

@@ -111,9 +111,9 @@ var explanations = map[string]Explanation{
 		Fix:    "Crawl from an allow-listed IP/User-Agent, lower concurrency and rate, or coordinate with whoever manages the WAF/bot rules. For staging, allow-list the crawler. Re-crawl once access is granted.",
 	},
 	"botwall-captcha-widget": {
-		What:   "The page embeds a CAPTCHA widget (reCAPTCHA, hCaptcha, or Turnstile) within otherwise-normal content — typically on a form, not a block page.",
-		Impact: "Informational. The page was crawled fine; this just notes a CAPTCHA is present (which can add third-party scripts and affect form-completion metrics).",
-		Fix:    "No action needed unless the widget is unexpected. Ensure it loads only where required to limit third-party script weight.",
+		What:   "Pages embed a CAPTCHA widget (reCAPTCHA, hCaptcha, or Turnstile) on otherwise-normal content, typically a contact, newsletter or sign-in form, not a block page. A sitewide form puts it on every page, so this is reported once for the site, with the number of pages, up to five examples, and the providers seen. A CAPTCHA whose widgets sit in a form with a field to fill in, or a script-only reCAPTCHA v3 next to such a form, is counted here even on a short page.",
+		Impact: "Informational. The pages were crawled fine; this notes a CAPTCHA is present (which can add third-party scripts and affect form-completion metrics).",
+		Fix:    "No action needed unless the widget is unexpected. If it loads on every page only for a footer newsletter form, load the CAPTCHA script on interaction with the form, or only on the pages that need it, to cut third-party script weight. On Shopify, the reCAPTCHA spam protection for forms is in Online Store → Preferences.",
 	},
 
 	// --- extract: user-defined extraction rules ---
@@ -354,17 +354,17 @@ var explanations = map[string]Explanation{
 		Fix:    "Pick one owner. Either disable structured data in the theme (most themes expose a setting) or turn off the app's Product schema, so a single source emits it.",
 	},
 	"shopify-schema-client-injected": {
-		What:   "A structured-data app is installed, but the HTML served to the crawler contains no JSON-LD — the app is injecting it with JavaScript.",
+		What:   "A structured-data app is installed, but the HTML served to the crawler for a product, collection or article page contains no JSON-LD: the app is injecting it with JavaScript. Other page types are not checked, because apps load on every page.",
 		Impact: "Google renders JavaScript and will usually see it, but rendering is deferred and other crawlers and AI answer engines often do not render at all, so the markup is invisible to them.",
 		Fix:    "Re-run the crawl with --render headless to confirm what the app emits. Prefer server-rendered structured data in theme Liquid, where every crawler sees it on the first fetch.",
 	},
 	"shopify-flat-variant-product": {
-		What:   "The page sells several variants but its markup describes a single Product, with no ProductGroup or hasVariant.",
+		What:   "Product pages sell several variants but their markup describes a single Product, with no ProductGroup or hasVariant. Shopify's own | structured_data filter produces exactly this, so it is usually true of every product page: it is reported once for the site, with the number of product pages (each canonical product once), up to five examples, the largest variant count seen, and where the counts came from (dom, offers, or dom+offers).",
 		Impact: "Search engines see one item where the store sells several, so variant-level attributes — size, colour, per-variant price and availability — never reach Shopping or rich results.",
-		Fix:    "Emit a ProductGroup with productGroupID and variesBy, and one Product per variant under hasVariant.",
+		Fix:    "Edit the product template's JSON-LD, usually in sections/main-product.liquid (search the theme for structured_data or application/ld+json). Replace {{ product | structured_data }} with a ProductGroup carrying productGroupID ({{ product.id }}) and variesBy, and loop over product.variants to emit one Product per variant under hasVariant, each with its own sku, gtin (variant.barcode), image and Offer. If an SEO app owns the markup instead, turn on its variant or ProductGroup setting.",
 	},
 	"shopify-single-offer-range": {
-		What:   "The product's variants are priced differently, but the markup states one Offer price.",
+		What:   "The product's variants are priced differently, but the markup states one Offer price. Variant prices are read from the theme's product JSON, Dawn's variant-picker JSON, or the ShopifyAnalytics product data Shopify adds to every storefront; price_source says which.",
 		Impact: "The stated price is wrong for every variant that does not match it, and a price that contradicts the page risks suppression of price-bearing rich results.",
 		Fix:    "Use an AggregateOffer with lowPrice and highPrice, or give each variant its own Offer under a ProductGroup.",
 	},
@@ -374,8 +374,8 @@ var explanations = map[string]Explanation{
 		Fix:    "Add <meta name=\"robots\" content=\"noindex,follow\"> to the utility templates in theme.liquid, or disallow the paths in robots.txt.liquid.",
 	},
 	"shopify-indexable-facet": {
-		What:   "A sorted or filtered collection URL (?sort_by=, ?filter.*=) is indexable and does not canonicalise to the unfiltered collection.",
-		Impact: "Each permutation is the same products in a different order, competing with the collection it came from and multiplying crawl budget across near-identical pages.",
+		What:   "A sorted or filtered collection URL (?sort_by=, ?filter.*=) is indexable and does not canonicalise to the unfiltered collection: it has no canonical, a canonical to itself, a canonical that keeps a facet parameter, or a canonical to a different collection. canonical_should_be gives the right target.",
+		Impact: "Each permutation is the same products in a different order, competing with the collection it came from and multiplying crawl budget across near-identical pages. A canonical to another collection tells search engines the wrong page is the original.",
 		Fix:    "Emit a canonical pointing at the unfiltered collection URL on every faceted variant, and consider disallowing the parameters in robots.txt.",
 	},
 	"shopify-duplicate-product-path": {
@@ -1073,22 +1073,22 @@ var explanations = map[string]Explanation{
 	"structured-breadcrumb-candidate": {
 		What:   "Pages render breadcrumb navigation but carry no BreadcrumbList structured data. The trail is theme chrome, so this is reported once for the site, with the number of affected pages, up to five examples, and the largest number of breadcrumb links seen.",
 		Impact: "You miss eligibility for the breadcrumb rich result in search, which improves click-through and clarifies page hierarchy.",
-		Fix:    "Add BreadcrumbList JSON-LD whose itemListElement mirrors the visible breadcrumb trail.",
+		Fix:    "Add a BreadcrumbList JSON-LD block to the snippet or section that renders the visible breadcrumb (often snippets/breadcrumbs.liquid on Shopify), looping over the same links: one ListItem per link with position, name and item (the absolute URL), in the order shown. One edit covers every page in the finding.",
 	},
 	"structured-product-candidate": {
 		What:   "The page reads like a product page (a price co-located with an add-to-cart/buy control, in the same form or a small enclosing container, not just anywhere on the page) but has no Product structured data.",
 		Impact: "You miss eligibility for product rich results (price, availability, reviews) in search.",
-		Fix:    "Add Product (with a nested Offer) JSON-LD describing the item, price, and availability.",
+		Fix:    "Add one Product JSON-LD block to the template that renders this page, with name, image, and an Offer carrying price, priceCurrency and availability taken from the same data as the visible price. On Shopify, the product template (sections/main-product.liquid in Dawn-based themes) can print {{ product | structured_data }} for a basic block; the signal in the finding shows which price was detected. If an SEO app is meant to add it, check that the app is enabled for this template.",
 	},
 	"structured-article-candidate": {
-		What:   "The page reads like an article (substantial <article> copy with an author or publish date) but has no Article/NewsArticle/BlogPosting structured data.",
+		What:   "The page reads like an article (an <article> of at least 150 words with an author, or a publish date inside the article) but has no Article/NewsArticle/BlogPosting structured data. An <article> holding an add-to-cart form is a product card and is skipped, unless it has an h1 or itemprop=headline and 150+ words outside the form (a shoppable post).",
 		Impact: "You miss eligibility for article rich results and give search/AI engines fewer explicit signals about authorship and publish date.",
-		Fix:    "Add Article, NewsArticle, or BlogPosting JSON-LD with headline, author, and date fields.",
+		Fix:    "Add a BlogPosting (or Article/NewsArticle) JSON-LD block to the article template with headline, image, datePublished, dateModified and author.name, filled from the same fields the page displays. On Shopify, that is the article template (sections/main-article.liquid in Dawn-based themes), using article.title, article.image, article.published_at and article.author; {{ article | structured_data }} prints a basic block.",
 	},
 	"structured-video-candidate": {
-		What:   "The page embeds a video (native <video> or a YouTube/Vimeo iframe) but has no VideoObject structured data.",
+		What:   "The page has a video a visitor can play (a native <video> with controls or a poster, or a YouTube/Vimeo iframe) but no VideoObject structured data. Decorative video is skipped: an autoplaying muted clip or a loop, either without controls, and background embeds (Vimeo background=1, autoplaying muted looping YouTube). The finding names the video's source.",
 		Impact: "You miss eligibility for video rich results and video search surfaces.",
-		Fix:    "Add VideoObject JSON-LD with name, description, thumbnailUrl, and uploadDate for the embedded video.",
+		Fix:    "Add a VideoObject JSON-LD block next to the video named in the finding, in the template or section that renders it (on Shopify, the video section, e.g. sections/video.liquid in Dawn-based themes, or the product media snippet for a product video), with name, description, thumbnailUrl and uploadDate (all four are required), plus contentUrl for a self-hosted file or embedUrl for an embed. If the video is decoration that only looks playable, add autoplay muted to it, or ignore the finding.",
 	},
 	"structured-invalid-jsonld": {
 		What:   "A JSON-LD block is not valid JSON.",
@@ -1096,9 +1096,9 @@ var explanations = map[string]Explanation{
 		Fix:    "Fix the JSON syntax so the block parses; validate with a structured-data testing tool.",
 	},
 	"structured-missing-required": {
-		What:   "A structured-data object is missing required schema.org fields.",
+		What:   "A structured-data object is missing fields Google requires for its rich result. data.missing lists the fields and data.path the object's position in the JSON-LD. A stub ItemList is a theme fact repeated on every collection page, so it is reported once for the site instead, with the number of pages per missing field and up to five examples.",
 		Impact: "Incomplete markup is ineligible for the corresponding rich results.",
-		Fix:    "Add the required properties for the schema type, per the required tier documented for that type (per schema.org / Google's documentation).",
+		Fix:    "Add each field listed in data.missing to the object at data.path, in the template that prints it: Product needs name, image, offers.price and offers.priceCurrency; Organization needs name, logo and url; an Article type needs headline; a list (ItemList, BreadcrumbList) needs itemListElement. On Shopify, a stub ItemList usually comes from the collection template or an SEO app: fill itemListElement from collection.products, or remove the block.",
 	},
 	"structured-opportunity": {
 		What:   "A ranked group of pages that share one structured-data fix: pages in the same URL section that earn no rich result for a schema.org type, because the markup is absent (a candidate check fired) or ineligible (a required field is missing). The score is a priority order built from the rich-result type's weight, the number of pages, and the internal links pointing at them. It is not a traffic or click estimate. Internal links measure how the site treats a page, not how many people search for it.",
@@ -1111,9 +1111,9 @@ var explanations = map[string]Explanation{
 		Fix:    "Add the listed properties to the template that emits this type. Because the gap repeats site-wide, one template edit fixes every affected page.",
 	},
 	"structured-missing-merchant": {
-		What:   "Product or ProductGroup markup omits the fields Google Shopping and free product listings read: a product identifier, price validity, shipping, return policy, and item condition. For a ProductGroup, these are also satisfied if every variant's Offer carries them.",
+		What:   "Product or ProductGroup markup omits the fields Google Shopping and free product listings read: a product identifier, price validity, shipping, return policy, and item condition. For a ProductGroup, these are also satisfied if every variant's Offer carries them. data.missing counts the pages per missing field.",
 		Impact: "Products are ineligible for, or downranked in, Shopping and free listing surfaces, and shoppers see no shipping, returns, or condition detail before clicking.",
-		Fix:    "Emit gtin (or mpn) on the Product (for a ProductGroup, on each variant), and priceValidUntil, shippingDetails, hasMerchantReturnPolicy and itemCondition on the offer. Most of the offer fields can be templated once from store-level shipping and return settings. When the identifiers already sit on the Offer, structured-identifier-on-offer is reported instead of the identifier gap.",
+		Fix:    "Emit gtin (or mpn) on the Product (for a ProductGroup, on each variant), and priceValidUntil, shippingDetails, hasMerchantReturnPolicy and itemCondition on the offer. On Shopify, the GTIN is each variant's Barcode field in the admin (variant.barcode in Liquid); fill it in, then print it from the product template. Shipping and returns come from Settings → Shipping and delivery and your return policy: the free Google & YouTube channel sends them to Merchant Center, or the theme can print them as shippingDetails and hasMerchantReturnPolicy once for every product. itemCondition is https://schema.org/NewCondition for new goods. When the identifiers already sit on the Offer, structured-identifier-on-offer is reported instead of the identifier gap.",
 	},
 	"structured-identifier-on-offer": {
 		What:   "Product or ProductGroup markup carries no gtin or mpn of its own, but its offers do (for a ProductGroup, also its variants' offers). The fields listed are the identifier properties found on offers, such as offers.gtin12. These pages are not also reported as missing an identifier under structured-missing-merchant.",
@@ -1136,9 +1136,9 @@ var explanations = map[string]Explanation{
 		Fix:    "Correct the source that is out of date, or remove the redundant block so only the accurate one remains.",
 	},
 	"structured-unresolved-id": {
-		What:   "A JSON-LD {\"@id\": ...} reference points at a node that is not declared anywhere on the page.",
+		What:   "A JSON-LD {\"@id\": ...} reference points at a node that no crawled page declares. A reference to a node declared on another crawled page (an Organization declared once on the homepage, say) is not reported.",
 		Impact: "The reference silently drops whatever it was meant to convey (a publisher, a brand, a parent product); engines see the property as absent.",
-		Fix:    "Declare the referenced node on the page, or replace the reference with the inline object.",
+		Fix:    "Declare the referenced node with that exact @id (check for a typo or a host or trailing-slash difference), or replace the reference with the inline object.",
 	},
 	"structured-relative-url": {
 		What:   "A structured-data URL property holds a relative path rather than an absolute URL.",
@@ -1168,7 +1168,7 @@ var explanations = map[string]Explanation{
 	"structured-none": {
 		What:   "The page has no JSON-LD structured data.",
 		Impact: "The page is ineligible for rich results and gives engines fewer explicit entity signals.",
-		Fix:    "Add relevant JSON-LD (e.g. Article, Product, Organization, BreadcrumbList) where appropriate.",
+		Fix:    "Add the block that matches the page type to its template: Product on product pages, BlogPosting on articles, BreadcrumbList on any page with a breadcrumb trail, and Organization plus WebSite on the homepage. Check the structured-*-candidate findings for this page first: they name the type the page looks like it needs. On Shopify, themes print these from Liquid; if an SEO app is meant to add them, see shopify-schema-client-injected.",
 	},
 	"structured-data": {
 		What:   "Valid JSON-LD structured data was found, with its declared types, including types nested inside other objects (an Offer inside a Product, an Author inside an Article).",

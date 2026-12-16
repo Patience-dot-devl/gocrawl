@@ -51,7 +51,7 @@ record: `archived` ones describe the code as it was planned, not as it is now.
 
 | Record | Status | Updated |
 | --- | --- | --- |
-| [Structured-data & Shopify analyzer — follow-up work](superpowers/findings/2026-09-14-structured-data-shopify-followups.md) | current | 2026-09-17 |
+| [Structured-data & Shopify analyzer — follow-up work](superpowers/findings/2026-09-14-structured-data-shopify-followups.md) | current | 2026-12-16 |
 <!-- index:end -->
 
 Contributing? See [CONTRIBUTING.md](../CONTRIBUTING.md).

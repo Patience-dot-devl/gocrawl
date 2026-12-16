@@ -1,6 +1,7 @@
 package shopify_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Patience-dot-devl/gocrawl/internal/analyze"
@@ -302,8 +303,8 @@ func TestFlatVariantCountsOfferVariantURLs(t *testing.T) {
 	if is.Data["variants"] != 3 {
 		t.Errorf("expected variants=3, got %v", is.Data["variants"])
 	}
-	if is.Data["source"] != "offers" {
-		t.Errorf("expected source=offers, got %v", is.Data["source"])
+	if sourceOf(is) != "offers" {
+		t.Errorf("expected source=offers, got %v", sourceOf(is))
 	}
 }
 
@@ -324,8 +325,8 @@ func TestFlatVariantCountsDistinctSelectOptions(t *testing.T) {
 	if is.Data["variants"] != 3 {
 		t.Errorf("expected variants=3, got %v", is.Data["variants"])
 	}
-	if is.Data["source"] != "dom" {
-		t.Errorf("expected source=dom, got %v", is.Data["source"])
+	if sourceOf(is) != "dom" {
+		t.Errorf("expected source=dom, got %v", sourceOf(is))
 	}
 }
 
@@ -342,8 +343,8 @@ func TestFlatVariantSourceWhenDOMAndOffersAgree(t *testing.T) {
 	if !ok {
 		t.Fatal("expected shopify-flat-variant-product")
 	}
-	if is.Data["variants"] != 3 || is.Data["source"] != "dom+offers" {
-		t.Errorf("expected variants=3 source=dom+offers, got %v %v", is.Data["variants"], is.Data["source"])
+	if is.Data["variants"] != 3 || sourceOf(is) != "dom+offers" {
+		t.Errorf("expected variants=3 source=dom+offers, got %v %v", is.Data["variants"], sourceOf(is))
 	}
 }
 
@@ -363,8 +364,8 @@ func TestSwatchGridCountsDistinctDataVariantIDs(t *testing.T) {
 	if !ok {
 		t.Fatal("expected shopify-flat-variant-product")
 	}
-	if is.Data["variants"] != 2 || is.Data["source"] != "dom" {
-		t.Errorf("expected variants=2 source=dom, got %v %v", is.Data["variants"], is.Data["source"])
+	if is.Data["variants"] != 2 || sourceOf(is) != "dom" {
+		t.Errorf("expected variants=2 source=dom, got %v %v", is.Data["variants"], sourceOf(is))
 	}
 }
 
@@ -408,4 +409,11 @@ func TestNoClientInjectionWarningOnUtilityPages(t *testing.T) {
 	if is, ok := find(issues, "shopify-schema-client-injected"); ok {
 		t.Errorf("a utility page is not expected to carry structured data, got %+v", is)
 	}
+}
+
+// sourceOf returns the variant-count sources of a shopify-flat-variant-product rollup, joined
+// with commas; a one-page crawl has exactly one.
+func sourceOf(is analyze.Issue) string {
+	sources, _ := is.Data["sources"].([]string)
+	return strings.Join(sources, ",")
 }

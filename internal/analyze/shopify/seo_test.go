@@ -232,3 +232,51 @@ func TestRelativeSelfCanonicalFacetStillFlagged(t *testing.T) {
 		t.Errorf("expected the resolved canonical in data, got %v", is.Data["canonical"])
 	}
 }
+
+// TestFacetCanonicalisedToAnotherCollectionIsFlagged: a sorted collection whose canonical names
+// a different collection is not canonicalised to the collection it came from, so it is
+// reported, with the canonical it should have.
+func TestFacetCanonicalisedToAnotherCollectionIsFlagged(t *testing.T) {
+	res := store(t, "https://shop.test", map[string]string{
+		"https://shop.test/": shopifyHome,
+		"https://shop.test/collections/shoes?sort_by=price-asc": `<html><head>` + shopifyShell +
+			`<link rel="canonical" href="https://shop.test/collections/all"></head><body>Grid</body></html>`,
+	})
+	is, ok := find(run(t, res), "shopify-indexable-facet")
+	if !ok {
+		t.Fatal("expected shopify-indexable-facet for a facet canonicalised to another collection")
+	}
+	if is.Data["canonical_should_be"] != "https://shop.test/collections/shoes" {
+		t.Errorf("canonical_should_be = %v", is.Data["canonical_should_be"])
+	}
+}
+
+// TestFacetCanonicalOnPrimaryDomainIsFine: a store crawled on its .myshopify.com domain
+// canonicalises to its primary domain. Same collection path, so the facet is handled.
+func TestFacetCanonicalOnPrimaryDomainIsFine(t *testing.T) {
+	res := store(t, "https://shop.myshopify.com", map[string]string{
+		"https://shop.myshopify.com/": shopifyHome,
+		"https://shop.myshopify.com/collections/shoes?filter.v.availability=1": `<html><head>` + shopifyShell +
+			`<link rel="canonical" href="https://shop.test/collections/shoes/"></head><body>Grid</body></html>`,
+	})
+	issues := run(t, res)
+	if _, ok := find(issues, "shopify-detected"); !ok {
+		t.Fatal("expected shopify-detected, otherwise this test passes vacuously")
+	}
+	if is, ok := find(issues, "shopify-indexable-facet"); ok {
+		t.Errorf("a facet canonicalised to its own collection on the primary domain is fine, got %+v", is.Data)
+	}
+}
+
+// TestFacetCanonicalKeepingAFacetIsFlagged: a canonical that drops one facet but keeps another
+// is still a permutation of the collection.
+func TestFacetCanonicalKeepingAFacetIsFlagged(t *testing.T) {
+	res := store(t, "https://shop.test", map[string]string{
+		"https://shop.test/": shopifyHome,
+		"https://shop.test/collections/shoes?sort_by=price-asc&filter.v.price.gte=10": `<html><head>` + shopifyShell +
+			`<link rel="canonical" href="https://shop.test/collections/shoes?filter.v.price.gte=10"></head><body>Grid</body></html>`,
+	})
+	if _, ok := find(run(t, res), "shopify-indexable-facet"); !ok {
+		t.Error("expected shopify-indexable-facet for a canonical that keeps a facet parameter")
+	}
+}

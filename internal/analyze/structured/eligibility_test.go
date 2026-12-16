@@ -2,6 +2,8 @@ package structured_test
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -827,5 +829,48 @@ func TestProductGroupVariantOfferIdentifierIsReported(t *testing.T) {
 	missing, _ := got[0].Data["missing"].(map[string]int)
 	if len(missing) != 1 || missing["hasVariant.offers.gtin13"] != 1 {
 		t.Errorf("missing = %v, want exactly hasVariant.offers.gtin13: 1", missing)
+	}
+}
+
+// TestStubItemListRollsUp: a theme's stub ItemList (no itemListElement) on every collection page
+// is one template fact, reported once for the site with the pages it was seen on, while a
+// Product missing a required field is still reported on its own page.
+func TestStubItemListRollsUp(t *testing.T) {
+	s := newSite(t)
+	for _, u := range []string{"https://shop.test/collections/shoes", "https://shop.test/collections/socks", "https://shop.test/collections/hats"} {
+		b, err := os.ReadFile(filepath.Join("testdata", "rollup", "collection-stub-itemlist.html"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.add(u, string(b))
+	}
+	b, err := os.ReadFile(filepath.Join("testdata", "rollup", "product-no-image.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.add("https://shop.test/products/runner", string(b))
+
+	got := findAll(structured.New().Analyze(context.Background(), s.result(nil)), "structured-missing-required")
+	var site, product []analyze.Issue
+	for _, is := range got {
+		switch is.Data["type"] {
+		case "ItemList":
+			site = append(site, is)
+		case "Product":
+			product = append(product, is)
+		}
+	}
+	if len(site) != 1 {
+		t.Fatalf("want one site-wide ItemList finding, got %d: %+v", len(site), site)
+	}
+	is := site[0]
+	if is.URL != "https://shop.test" || is.Severity != analyze.Warning || is.Data["pages"] != 3 || is.Data[analyze.InstanceKey] != "ItemList" {
+		t.Errorf("ItemList rollup = %s %s %+v", is.URL, is.Severity, is.Data)
+	}
+	if m, _ := is.Data["missing"].(map[string]int); m["itemListElement"] != 3 {
+		t.Errorf("missing = %v, want itemListElement on 3 pages", is.Data["missing"])
+	}
+	if len(product) != 1 || product[0].URL != "https://shop.test/products/runner" {
+		t.Errorf("want the Product gap on its own page, got %+v", product)
 	}
 }
