@@ -25,6 +25,8 @@ type Server struct {
 	allowAnyHost    bool
 	authToken       string
 	maxRunning      int
+	// version is the gocrawl version recorded in the crawl database of a saved crawl.
+	version string
 }
 
 // New builds a Server backed by st for crawl history (persisted via --save). By default it
@@ -44,6 +46,11 @@ func New(st *store.Store, opts ...Option) *Server {
 	s.mux = http.NewServeMux()
 	s.routes()
 	return s
+}
+
+// WithVersion sets the gocrawl version recorded in the crawl database of each saved crawl.
+func WithVersion(v string) Option {
+	return func(s *Server) { s.version = v }
 }
 
 // Handler returns the http.Handler serving the API and frontend.

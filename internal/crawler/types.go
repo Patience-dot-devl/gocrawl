@@ -143,6 +143,9 @@ type Page struct {
 	// right after the per-page hook when Options.DropBodies is set.
 	HTML  bool   `json:"-"`
 	Title string `json:"-"`
+	// Seq is the page's position in Result.Pages, from 0, set by the engine when it records the
+	// page: a stable identity for the page that does not depend on its pointer.
+	Seq int `json:"-"`
 }
 
 // IsHTML reports whether the page body was parsed as an HTML document. It stays true after
@@ -304,15 +307,16 @@ func (r *Result) ResolveHref(from *Page, href string) (target *Page, resolved st
 	return p, resolvedURL, found
 }
 
-// Reindex rebuilds the URL lookup index from r.Pages. The engine populates the index
-// incrementally during a crawl, so production code never needs this; it lets callers that
-// construct a Result by hand (notably tests) make Page lookups resolve.
+// Reindex rebuilds the URL lookup index from r.Pages and sets each page's Seq to its position.
+// The engine does both incrementally during a crawl, so production code never needs this; it
+// lets callers that construct a Result by hand (notably tests) make Page lookups resolve.
 func (r *Result) Reindex() {
 	r.index = make(map[string]*Page, len(r.Pages)*2)
-	for _, p := range r.Pages {
+	for i, p := range r.Pages {
 		if p == nil {
 			continue
 		}
+		p.Seq = i
 		r.index[normalizeURL(p.RequestedURL, r.Opts.StripQuery)] = p
 		if p.FinalURL != "" {
 			r.index[normalizeURL(p.FinalURL, r.Opts.StripQuery)] = p

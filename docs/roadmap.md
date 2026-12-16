@@ -6,7 +6,7 @@ topic: "reference"
 status: "current"
 superseded_by: []
 updated: 2026-12-16
-depends_on: ["analyzers.md", "architecture.md", "output.md", "mcp.md", "configuration.md", "web.md", "redirect-check.md", "superpowers/specs/2026-12-16-custom-extraction-design.md", "superpowers/specs/2026-11-26-disk-backed-crawl-data-design.md"]
+depends_on: ["analyzers.md", "architecture.md", "output.md", "mcp.md", "configuration.md", "web.md", "redirect-check.md", "superpowers/specs/2026-12-16-custom-extraction-design.md", "storage.md", "superpowers/specs/2026-11-26-disk-backed-crawl-data-design.md", "superpowers/plans/2026-12-16-crawl-database-stage-2.md"]
 sources: ["../internal/crawler", "../internal/store", "../internal/diff", "../internal/sitemapgen"]
 ---
 # Feature roadmap
@@ -210,8 +210,11 @@ and scale.
   making it possible to checkpoint and continue large crawls. The per-URL table and the MCP
   queries can share the same store. Stage 1 is done: every analyzer works on each page as it is
   fetched, and the crawl drops the page's HTML right after, so a 20,000-page default crawl
-  peaks at 630 MB instead of 1,948 MB. Next is the per-crawl SQLite database (see the
-  [design](superpowers/specs/2026-11-26-disk-backed-crawl-data-design.md)).
+  peaks at 630 MB instead of 1,948 MB. Stage 2, the per-crawl SQLite database, is under way:
+  a saved crawl now keeps its database next to its report
+  ([Storage](storage.md#the-crawl-database)); next, crawl data is read from it instead of
+  memory (see the [design](superpowers/specs/2026-11-26-disk-backed-crawl-data-design.md) and
+  the [stage 2 plan](superpowers/plans/2026-12-16-crawl-database-stage-2.md)).
 - ✅ **List mode and a single-crawl CI gate** — `--list FILE` and `--from-sitemap` audit a set
   of URLs without following links, and `--fail-on SEVERITY` fails a `gocrawl crawl` on a chosen
   severity. See [List mode](configuration.md#list-mode).
