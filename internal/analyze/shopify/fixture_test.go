@@ -96,3 +96,46 @@ func TestClientInjectedOnlyOnSchemaTemplates(t *testing.T) {
 		}
 	}
 }
+
+// TestAppBlockExtensionConflict: an app not in the attribution list that prints a Product
+// inside its app block conflicts with the theme's Product. The app is named by its extension
+// handle, without the version suffix.
+func TestAppBlockExtensionConflict(t *testing.T) {
+	res := store(t, "https://shop.test", map[string]string{"https://shop.test/products/a": fixture(t, "app-block-conflict.html")})
+	is, ok := find(run(t, res), "shopify-schema-app-conflict")
+	if !ok {
+		t.Fatal("expected shopify-schema-app-conflict between the theme and the app block")
+	}
+	sources, _ := is.Data["sources"].([]string)
+	if len(sources) != 2 || sources[0] != "rich-snippets" || sources[1] != "theme" {
+		t.Errorf("sources = %v, want [rich-snippets theme]", sources)
+	}
+}
+
+// TestSameAppExtensionsAreOneSource is the guard the generic fallback was rejected for lacking:
+// one bundled app with several extensions (one UUID, two handles), and a second release of one
+// of them (another UUID, the same version-free handle), is one source, not a conflict.
+func TestSameAppExtensionsAreOneSource(t *testing.T) {
+	res := store(t, "https://shop.test", map[string]string{"https://shop.test/products/a": fixture(t, "app-block-same-app.html")})
+	issues := run(t, res)
+	if _, ok := find(issues, "shopify-detected"); !ok {
+		t.Fatal("expected shopify-detected, otherwise this test passes vacuously")
+	}
+	if is, ok := find(issues, "shopify-schema-app-conflict"); ok {
+		t.Errorf("one app's extensions must not conflict with each other, got %v", is.Data["sources"])
+	}
+}
+
+// TestExtensionScriptOutsideAppBlockDoesNotClaimThemeBlocks: an unlisted extension's script
+// that merely precedes the theme's blocks (a reviews widget, an upsell popup) does not take
+// them over, so two theme blocks separated by two such scripts are not an app conflict.
+func TestExtensionScriptOutsideAppBlockDoesNotClaimThemeBlocks(t *testing.T) {
+	res := store(t, "https://shop.test", map[string]string{"https://shop.test/products/a": fixture(t, "extension-script-outside-block.html")})
+	issues := run(t, res)
+	if _, ok := find(issues, "shopify-detected"); !ok {
+		t.Fatal("expected shopify-detected, otherwise this test passes vacuously")
+	}
+	if is, ok := find(issues, "shopify-schema-app-conflict"); ok {
+		t.Errorf("scripts outside an app block must not attribute theme blocks, got %v", is.Data["sources"])
+	}
+}

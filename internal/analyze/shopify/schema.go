@@ -4,6 +4,7 @@ import (
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -58,11 +59,13 @@ func scriptMarkers(s *goquery.Selection) string {
 
 // blockSources attributes each JSON-LD block on the page to the app that emitted it, indexed
 // the same way schemaorg.Node.Block is: by position among the page's ld+json scripts in
-// document order. A block is attributed by its own attributes first, then by the nearest
-// recognized app script preceding it, and falls back to the theme.
+// document order. A block is attributed by its own attributes first, then by the theme app
+// extension whose app block wraps it (see extensionSource), then by the nearest recognized
+// app script preceding it, and falls back to the theme.
 func blockSources(doc *goquery.Document) []string {
 	var sources []string
 	current := themeSource
+	ext := extensionNames{}
 	doc.Find("script").Each(func(_ int, s *goquery.Selection) {
 		typ, _ := s.Attr("type")
 		marker := scriptMarkers(s)
@@ -76,9 +79,59 @@ func blockSources(doc *goquery.Document) []string {
 			sources = append(sources, own)
 			return
 		}
+		if app := ext.source(s); app != "" {
+			sources = append(sources, app)
+			return
+		}
 		sources = append(sources, current)
 	})
 	return sources
+}
+
+// appBlockSelector matches the wrapper Shopify renders around a theme app extension's block.
+const appBlockSelector = `[id^="shopify-block-"], .shopify-app-block`
+
+// extensionURLRe matches a theme app extension asset URL, which Shopify serves as
+// /extensions/<uuid>/<handle>-<version>/assets/<file>. It captures the UUID and the handle.
+var extensionURLRe = regexp.MustCompile(`/extensions/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/([a-z0-9][a-z0-9-]*?)(?:-\d+)?/`)
+
+// extensionNames names the apps behind theme app extensions not in schemaApps, one name per
+// extension UUID: the first handle seen for that UUID, without its version suffix.
+//
+// This is the exit condition the earlier rejection of a generic fallback set. A bundled app
+// (Vitals) registers several extensions, and keying on each one's handle would make the app
+// conflict with itself. Keying on the UUID collapses one app's extensions to one source, and
+// using the version-free handle as the name collapses two releases of one extension as well.
+// Only a block inside an app block wrapper is attributed this way, never one that merely
+// follows an extension's script: apps that write no structured data (reviews widgets, chat)
+// load scripts all over the page, and treating them like the schema apps in schemaApps would
+// hand the theme's own blocks to whichever app happened to load just before.
+type extensionNames map[string]string
+
+// source returns the app owning the extension whose app block wraps the ld+json script s, or
+// "" when s is not inside an app block or the block names no extension asset.
+func (e extensionNames) source(s *goquery.Selection) string {
+	block := s.Closest(appBlockSelector)
+	if block.Length() == 0 {
+		return ""
+	}
+	html, err := goquery.OuterHtml(block)
+	if err != nil {
+		return ""
+	}
+	m := extensionURLRe.FindStringSubmatch(html)
+	if m == nil {
+		return ""
+	}
+	uuid, handle := m[1], m[2]
+	if app := appFor(handle); app != "" {
+		return app
+	}
+	if name, ok := e[uuid]; ok {
+		return name
+	}
+	e[uuid] = handle
+	return handle
 }
 
 // pageApps returns every schema app whose script appears on the page.
