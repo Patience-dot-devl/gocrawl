@@ -32,6 +32,12 @@ var conflictFields = []string{"name", "sku", "offers.price", "offers.priceCurren
 func integrityIssues(p *crawler.Page, g schemaorg.Graph, rec *pageRecord) []analyze.Issue {
 	emptyURLs(p, g, &rec.roll)
 	rec.dangling = unresolvedIDIssues(p, g)
+	rec.ids = declaredIDs(g, p.FinalURL)
+	rec.danglingKeys = make([]string, len(rec.dangling))
+	for i, is := range rec.dangling {
+		id, _ := is.Data["id"].(string)
+		rec.danglingKeys[i] = resolveID(p.FinalURL, id)
+	}
 	var issues []analyze.Issue
 	issues = append(issues, duplicateIssues(p, g)...)
 	issues = append(issues, valueIssues(p, g)...)
@@ -158,15 +164,33 @@ func unresolvedIDIssues(p *crawler.Page, g schemaorg.Graph) []analyze.Issue {
 	return issues
 }
 
-// declaredIDs returns the @id values the page's nodes declare, in node order.
-func declaredIDs(g schemaorg.Graph) []string {
+// declaredIDs returns the @id values the page's nodes declare, in node order, each resolved
+// against the page URL (see resolveID).
+func declaredIDs(g schemaorg.Graph, pageURL string) []string {
 	var out []string
 	for _, n := range g.Nodes {
 		if n.ID != "" {
-			out = append(out, n.ID)
+			out = append(out, resolveID(pageURL, n.ID))
 		}
 	}
 	return out
+}
+
+// resolveID resolves an @id against the URL of the page it appears on, the way JSON-LD
+// resolves a relative IRI against the document's base. Without this, "#organization" declared
+// on one page would hide a dangling "#organization" on another, though the two name different
+// nodes (https://shop.test/#organization and https://shop.test/about#organization). An id
+// that does not parse as a URL is kept as written.
+func resolveID(pageURL, id string) string {
+	base, err := url.Parse(pageURL)
+	if err != nil {
+		return id
+	}
+	ref, err := url.Parse(id)
+	if err != nil {
+		return id
+	}
+	return base.ResolveReference(ref).String()
 }
 
 // unresolvedSiteWide returns, in crawl order, each page's dangling @id references that no
@@ -189,8 +213,8 @@ func unresolvedSiteWide(result *crawler.Result, facts analyze.Facts) []analyze.I
 		if !ok {
 			continue
 		}
-		for _, is := range rec.dangling {
-			if id, _ := is.Data["id"].(string); !declared[id] {
+		for i, is := range rec.dangling {
+			if !declared[rec.danglingKeys[i]] {
 				out = append(out, is)
 			}
 		}

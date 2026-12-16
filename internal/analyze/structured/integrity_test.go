@@ -624,3 +624,21 @@ func TestUnresolvedIDResolvesAcrossTheCrawl(t *testing.T) {
 		t.Errorf("want both references reported when the homepage was not crawled, got %+v", got)
 	}
 }
+
+// TestRelativeIDResolvesAgainstEachPage: "#organization" declared on the homepage and
+// "#organization" referenced on another page are different nodes in JSON-LD, because a relative
+// @id resolves against its own document's URL. The reference still dangles. An absolute
+// reference to the homepage's node resolves.
+func TestRelativeIDResolvesAgainstEachPage(t *testing.T) {
+	s := newSite(t)
+	s.add("https://shop.test/", `<html><head><script type="application/ld+json">
+		{"@type":"Organization","@id":"#organization","name":"Shop"}</script></head><body></body></html>`)
+	s.add("https://shop.test/pages/about", `<html><head><script type="application/ld+json">
+		{"@type":"WebPage","name":"About","publisher":{"@id":"#organization"}}</script></head><body></body></html>`)
+	s.add("https://shop.test/pages/contact", `<html><head><script type="application/ld+json">
+		{"@type":"WebPage","name":"Contact","publisher":{"@id":"https://shop.test/#organization"}}</script></head><body></body></html>`)
+	got := findAll(structured.New().Analyze(context.Background(), s.result(nil)), "structured-unresolved-id")
+	if len(got) != 1 || got[0].URL != "https://shop.test/pages/about" || got[0].Data["id"] != "#organization" {
+		t.Errorf("want only the about page's relative reference, got %+v", got)
+	}
+}

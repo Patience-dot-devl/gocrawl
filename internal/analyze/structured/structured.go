@@ -62,7 +62,6 @@ func (a Analyzer) Finish(_ context.Context, result *crawler.Result, facts analyz
 func (a Analyzer) analyzePage(p *crawler.Page, rec *pageRecord) []analyze.Issue {
 	g, parseErrs := schemaorg.Parse(p.Doc)
 	roll, opp := &rec.roll, &rec.opp
-	rec.ids = declaredIDs(g)
 
 	var issues []analyze.Issue
 	for _, e := range parseErrs {

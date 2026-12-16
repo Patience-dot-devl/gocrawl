@@ -19,10 +19,12 @@ type pageRecord struct {
 	// but another status still has a record, for its canonical.
 	checked bool
 	// ids are the @id values the page declares, and dangling the structured-unresolved-id
-	// findings for references the page does not resolve itself. Finish drops a dangling
-	// reference that another crawled page declares (see unresolvedSiteWide).
-	ids      []string
-	dangling []analyze.Issue
+	// findings for references the page does not resolve itself, with danglingKeys their ids;
+	// ids and keys are resolved against the page URL. Finish drops a dangling reference that
+	// another crawled page declares (see unresolvedSiteWide).
+	ids          []string
+	dangling     []analyze.Issue
+	danglingKeys []string
 }
 
 // canonicalOf returns p's canonical URL, from its record when AnalyzePage saw its DOM.
