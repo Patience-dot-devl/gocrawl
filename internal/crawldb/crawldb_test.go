@@ -235,3 +235,56 @@ func TestOpenRefusesOtherSchemaVersion(t *testing.T) {
 		t.Errorf("Open: err = %v, want a schema version error", err)
 	}
 }
+
+// TestCloseWithAnotherConnectionOpen: a second connection open when the crawl ends (someone
+// watching the file in a SQLite client) keeps the file in WAL mode, so the last batches may be
+// only in the -wal file beside it. Close must report that, so the store drops the file instead
+// of moving half of it.
+func TestCloseWithAnotherConnectionOpen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "crawl.db")
+	db, err := Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 20 {
+		db.AddPage(samplePage(i))
+	}
+	r, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Pages(); err != nil { // the reader now has the log mapped
+		t.Fatal(err)
+	}
+	db.Finish(Crawl{Seed: "https://example.com"}, map[int]int{0: 1}, nil)
+	err = db.Close()
+	_ = r.Close() // before Remove: Windows cannot delete a file another handle has open
+	if err == nil || !strings.Contains(err.Error(), "another program") {
+		t.Fatalf("Close with another connection open: err = %v, want an error naming the open file", err)
+	}
+	if err := db.Remove(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestCloseLeavesOneFile: after Close the database is a single file in rollback-journal mode.
+func TestCloseLeavesOneFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "crawl.db")
+	db, err := Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.AddPage(samplePage(0))
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = raw.Close() }()
+	var mode string
+	if err := raw.QueryRow(`PRAGMA journal_mode`).Scan(&mode); err != nil || mode != "delete" {
+		t.Errorf("journal_mode = %q (%v), want delete", mode, err)
+	}
+}

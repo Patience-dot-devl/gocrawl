@@ -283,13 +283,22 @@ func (d *DB) Finish(c Crawl, inlinks map[int]int, issues []Issue) {
 	}
 }
 
-// Close waits for every queued write, closes the file, and returns the first error any write
-// hit. It must not be called while AddPage may still be running. Calling it again returns the
-// same error.
+// Close waits for every queued write, folds SQLite's write-ahead log back into the file and
+// leaves WAL mode, closes the file, and returns the first error any write hit. After a nil
+// error the database is the one file at Path, with no -wal or -shm beside it, so it can be
+// moved. When another connection keeps the log from being folded back (a SQLite client that
+// still has the file open), Close returns an error: the last batches may exist only in the log,
+// so the file alone is not the whole crawl. It must not be called while AddPage may still be
+// running. Calling it again returns the same error.
 func (d *DB) Close() error {
 	d.close.Do(func() {
 		close(d.ops)
 		<-d.done
+		if !d.failed() {
+			if err := d.leaveWAL(); err != nil {
+				d.setErr(err)
+			}
+		}
 		if err := d.sql.Close(); err != nil {
 			d.setErr(err)
 		}
@@ -297,6 +306,27 @@ func (d *DB) Close() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.err
+}
+
+// leaveWAL checkpoints the whole write-ahead log into the database file and switches the file
+// to the rollback journal, which SQLite deletes after each transaction. Either step fails when
+// another connection holds the log open.
+func (d *DB) leaveWAL() error {
+	var busy, logFrames, checkpointed int
+	if err := d.sql.QueryRow(`PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &logFrames, &checkpointed); err != nil {
+		return fmt.Errorf("checkpointing the write-ahead log: %w", err)
+	}
+	if busy != 0 || logFrames != checkpointed {
+		return fmt.Errorf("checkpointing the write-ahead log: %d of %d frames copied; another program has the file open", checkpointed, logFrames)
+	}
+	var mode string
+	if err := d.sql.QueryRow(`PRAGMA journal_mode=DELETE`).Scan(&mode); err != nil {
+		return fmt.Errorf("leaving WAL mode (another program may have the file open): %w", err)
+	}
+	if !strings.EqualFold(mode, "delete") {
+		return fmt.Errorf("leaving WAL mode: the journal is still %q; another program has the file open", mode)
+	}
+	return nil
 }
 
 // Remove closes the database and deletes its file, for a crawl whose database is not wanted

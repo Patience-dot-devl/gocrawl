@@ -20,6 +20,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -144,8 +145,14 @@ func (s *Store) CreateCrawlDB(seed string) (*crawldb.DB, error) {
 }
 
 // AttachCrawlDB closes db and moves it next to the saved report with ID id, as <id>.db, and
-// returns its new path. When a write to db failed, it deletes db and returns that error: a
-// crawl database is never kept with gaps in it.
+// returns its new path. When a write to db failed, or db could not be closed into one file (a
+// SQLite client still had it open), it deletes db and returns that error: a crawl database is
+// never kept with gaps in it.
+//
+// It never replaces an existing <id>.db, or a -wal or -shm file at that name, which SQLite
+// would apply to the new file. IDs have one-second resolution, so two crawls of one host
+// started in the same second share an ID: the second one's database is dropped instead of
+// pairing the first one's report with it.
 func (s *Store) AttachCrawlDB(id string, db *crawldb.DB) (string, error) {
 	if err := db.Close(); err != nil {
 		_ = db.Remove()
@@ -156,11 +163,32 @@ func (s *Store) AttachCrawlDB(id string, db *crawldb.DB) (string, error) {
 		_ = db.Remove()
 		return "", err
 	}
-	if err := os.Rename(db.Path(), dst); err != nil {
+	for _, p := range []string{dst, dst + "-wal", dst + "-shm"} {
+		if _, err := os.Lstat(p); err == nil {
+			_ = db.Remove()
+			return "", fmt.Errorf("crawl database not saved: %s already exists", p)
+		}
+	}
+	if err := moveExclusive(db.Path(), dst); err != nil {
 		_ = db.Remove()
 		return "", err
 	}
 	return dst, nil
+}
+
+// moveExclusive moves src to dst and fails if dst exists. A hard link is created only when dst
+// does not exist, so two moves to one name cannot both succeed; on a file system without hard
+// links it falls back to a rename after the caller's existence check.
+func moveExclusive(src, dst string) error {
+	err := os.Link(src, dst)
+	switch {
+	case err == nil:
+		return os.Remove(src)
+	case errors.Is(err, os.ErrExist):
+		return fmt.Errorf("crawl database not saved: %s already exists", dst)
+	default:
+		return os.Rename(src, dst)
+	}
 }
 
 // List returns every saved crawl, newest first. An optional host filters to one site

@@ -147,7 +147,9 @@ the [stage 2 plan](superpowers/plans/2026-12-16-crawl-database-stage-2.md) lists
   batches, so crawl workers do not wait on the disk; the file uses SQLite's WAL journal, so it
   can be read while the crawl runs, and a killed crawl leaves every committed batch readable.
 - A write error never fails the crawl: `DB.Close` returns it, and the store deletes the file
-  rather than keep one with gaps.
+  rather than keep one with gaps. `Close` also folds the write-ahead log back into the file and
+  leaves WAL mode, so the saved database is a single file; when another connection prevents
+  that, it is an error too.
 - The driver is `modernc.org/sqlite`, a pure-Go port, so release builds stay `CGO_ENABLED=0`.
 - Today only saved crawls write a database (`--save`, or **Save** in the web UI); see
   [Storage](storage.md#the-crawl-database). Nothing reads it back yet: later steps move the

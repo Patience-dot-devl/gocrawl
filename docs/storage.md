@@ -73,7 +73,13 @@ sqlite3 ~/.gocrawl/crawls/example.com/20260630T120000Z.db \
   report is saved. A crawl that is killed leaves that file behind, readable up to its last
   committed batch; delete it when you no longer need it.
 - **When it cannot be written** (a full disk, say), the crawl and its report go ahead without
-  it: gocrawl prints a warning and deletes the partial file.
+  it: gocrawl prints a warning and deletes the partial file. The same happens when a SQLite
+  client still has the in-progress file open as the crawl ends, because the last writes may
+  then exist only in its `-wal` file: close the client before the crawl finishes. A saved
+  database is one file, without `-wal` or `-shm` beside it.
+- **Two crawls of one host started in the same second** share an ID. The second crawl's report
+  replaces the first's, as before, but its database is not saved, so a report is never paired
+  with another crawl's database.
 
 ## Listing crawls — `gocrawl history`
 

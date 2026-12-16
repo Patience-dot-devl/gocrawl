@@ -72,3 +72,56 @@ func TestAttachCrawlDBDropsFailedDatabase(t *testing.T) {
 		t.Errorf("the report itself must stay saved: %v", err)
 	}
 }
+
+// TestAttachCrawlDBNeverReplaces: two crawls of one host started in the same second share an
+// ID. The second database is dropped rather than replacing the first, and a stale -wal at the
+// target name blocks the move too.
+func TestAttachCrawlDBNeverReplaces(t *testing.T) {
+	root := t.TempDir()
+	s := New(root)
+	id := mustSave(t, s, rep("https://example.com", "2026-06-30T12:00:00Z", 1))
+	page := crawldb.Page{Seq: 0, RequestedURL: "https://example.com", FinalURL: "https://example.com", Status: 200}
+
+	first, err := s.CreateCrawlDB("https://example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.AddPage(page)
+	path, err := s.AttachCrawlDB(id, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second, err := s.CreateCrawlDB("https://example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AttachCrawlDB(id, second); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("second AttachCrawlDB to the same ID: err = %v, want a refusal", err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || string(after) != string(before) {
+		t.Errorf("the first crawl's database changed (%v)", err)
+	}
+
+	id2 := mustSave(t, s, rep("https://example.com", "2026-07-01T12:00:00Z", 1))
+	stale := filepath.Join(root, "example.com", "20260701T120000Z.db-wal")
+	if err := os.WriteFile(stale, []byte("stale"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	third, err := s.CreateCrawlDB("https://example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AttachCrawlDB(id2, third); err == nil {
+		t.Fatal("AttachCrawlDB moved a database next to a stale -wal file")
+	}
+	left, _ := filepath.Glob(filepath.Join(root, "example.com", "inprogress-*"))
+	if len(left) != 0 {
+		t.Errorf("in-progress files left: %v", left)
+	}
+}
