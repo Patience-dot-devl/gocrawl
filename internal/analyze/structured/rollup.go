@@ -153,7 +153,8 @@ func (r *rollup) issues(base string) []analyze.Issue {
 	return out
 }
 
-// rollupSeverity distinguishes the two rolled-up codes: the merchant tier is the commercial
+// rollupSeverity distinguishes the rolled-up codes. A rolled-up required gap (templateRequired)
+// keeps the warning its per-page form has. Otherwise: the merchant tier is the commercial
 // point of this analyzer (Google Shopping / free-listing eligibility), so it warrants warning,
 // while the recommended tier is genuinely optional polish and stays info. Incomplete variants
 // are warning for the same reason: Google requires those fields on each inline variant. An
@@ -166,7 +167,7 @@ func rollupSeverity(code string) analyze.Severity {
 	switch code {
 	case emptyURLCode:
 		return analyze.Info
-	case "structured-missing-merchant", "structured-variant-incomplete", "structured-identifier-on-offer", breadcrumbCandidateCode:
+	case missingRequiredCode, "structured-missing-merchant", "structured-variant-incomplete", "structured-identifier-on-offer", breadcrumbCandidateCode:
 		return analyze.Warning
 	}
 	return analyze.Info
@@ -175,6 +176,8 @@ func rollupSeverity(code string) analyze.Severity {
 // rollupMessage phrases the finding for a reader who will not see the code.
 func rollupMessage(code, typ string) string {
 	switch code {
+	case missingRequiredCode:
+		return typ + " markup is missing required schema.org fields"
 	case "structured-missing-merchant":
 		return typ + " markup is missing Google Merchant listing fields"
 	case "structured-variant-incomplete":
