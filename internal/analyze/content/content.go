@@ -5,7 +5,6 @@ package content
 import (
 	"context"
 	"math"
-	"strings"
 
 	"github.com/Patience-dot-devl/gocrawl/internal/analyze"
 	"github.com/Patience-dot-devl/gocrawl/internal/crawler"
@@ -44,7 +43,7 @@ func (Analyzer) AnalyzePage(_ context.Context, p *crawler.Page) ([]analyze.Issue
 	if !p.IsHTML() || p.StatusCode != 200 || p.Doc == nil {
 		return nil, nil
 	}
-	return nil, len(strings.Fields(p.Doc.Find("body").Text()))
+	return nil, analyze.WordCount(analyze.BodyText(p))
 }
 
 // Finish flags thin pages and pages well below the crawl-wide average word count.

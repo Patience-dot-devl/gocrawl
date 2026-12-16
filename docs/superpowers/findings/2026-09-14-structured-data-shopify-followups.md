@@ -1,18 +1,18 @@
 ---
 id: "2026-09-14-structured-data-shopify-followups"
 title: "Structured-data \u0026 Shopify analyzer — follow-up work"
-scope: "Follow-up fixes found while reviewing the structured-data and Shopify analyzers; P6–P9 still open"
+scope: "Follow-up fixes found while reviewing the structured-data and Shopify analyzers; P6 (new checks) and two rate-limit (429) notes still open"
 topic: "findings"
 status: "current"
 superseded_by: []
-updated: 2026-09-17
+updated: 2026-12-16
 depends_on: ["../specs/2026-09-14-structured-data-shopify-design.md", "../plans/2026-09-14-structured-data-shopify.md", "../specs/2026-09-17-dermalogica-functional-fixes-design.md"]
 sources: []
 ---
 # Structured-data & Shopify analyzer — follow-up work
 
 Date: 2026-09-14
-Status: **P0–P2, P4, P5 and F10–F13 fixed** (2026-09-15 `f3d714f..98498ae`, 2026-09-17 `7aff116..519d669`); P3 applied with one row reverted; P6–P9 open
+Status: **P0–P2, P4, P5, P7, P8 and F10–F13 fixed** (2026-09-15 `f3d714f..98498ae`, 2026-09-17 `7aff116..519d669`, 2026-12-16 `0f13040..bec81e0`); P3 applied with one row reverted; P9 and P10 fixed except the two 429 notes; P6 open (features)
 Branch: `shopify-structured-data-analyzer`
 Spec: [`../specs/2026-09-14-structured-data-shopify-design.md`](../specs/2026-09-14-structured-data-shopify-design.md)
 Plan: [`../plans/2026-09-14-structured-data-shopify.md`](../plans/2026-09-14-structured-data-shopify.md)
@@ -29,6 +29,13 @@ produce byte-identical output (before, it permuted between runs).
 canonicals), F11 (four guard tests, each mutation-verified), F13 (doc comment), and F4 decided
 as *check variants, rolled up*. Checking F4 against Google's product-variants page also showed
 P3's `ProductGroup` row was wrong — see the note there.
+
+**Update 2026-12-16.** Third wave, `0f13040..bec81e0` on branch `P4A/findings-p7-p10`: every P7
+item, the P8 explanations, the P9 code items and `--include` advice, and the P10 newsletter
+reCAPTCHA. Each fix has a fixture under its analyzer's `testdata/` showing the false positive
+gone and the true positive kept. What stays open, and why: **P6** (new checks, features rather
+than fixes), and the two rate-limit notes (**P9** stores that 429 gocrawl while `curl`
+succeeds, **P10** Cloudflare 429 at 2 req/s), whose cause is not visible in the code.
 
 Items are ordered by what they cost a user, not by effort. Each carries its status.
 
@@ -263,26 +270,47 @@ Ranked by commercial value to a store.
 
 ---
 
-## P7 — Noise and dead checks
+## ✅ P7 — Noise and dead checks
 
-- **`structured-video-candidate`** misfires on decorative hero video, which is standard in modern
+- ✅ **`structured-video-candidate`** misfires on decorative hero video, which is standard in modern
   themes (Dawn ships a video section). A 3-second muted loop earns no rich result, so "add
   VideoObject" is bad advice. Exclude `<video autoplay muted loop>`; require `controls` or a
   `poster`. Also, a finding whose evidence string is the literal word `"video"` is unpersuasive.
-- **`structured-article-candidate`** can pick a product card — many themes wrap them in
+  *Fixed in `0f13040`:* a `<video>` counts only with `controls` or a `poster` and not when
+  `autoplay muted` or a `loop` without `controls`; Vimeo `background=1` and autoplaying muted
+  looping YouTube embeds are skipped too. The evidence is the `src`, first `<source>`, or
+  `poster: <url>`, never the bare word. Fixtures: `structured/testdata/candidates/hero-video.html`,
+  `content-video.html`. Review follow-up `8b0d517`: `<video controls autoplay muted>` counts.
+- ✅ **`structured-article-candidate`** can pick a product card — many themes wrap them in
   `<article>`, and a sitewide `<time datetime>` in an announcement bar satisfies the date signal.
   Requiring the `<article>` not to contain a `/cart/add` form would close most of it.
-- **`shopify-flat-variant-product`** is *true* on most stores (Shopify's own `| structured_data`
+  *Fixed in `0f13040`:* an `<article>` holding a `/cart/add` form is skipped, the first remaining
+  one with 150+ words is used, and the `<time>` must sit inside it (the `article:*_time` meta
+  still counts). Fixtures: `product-cards.html`, `blog-article.html`. Review follow-up
+  `8b0d517`: an article with a cart form still counts with an `h1`/`itemprop=headline` and 150+
+  words outside the form (a shoppable post, fixture `shoppable-post.html`).
+- ✅ **`shopify-flat-variant-product`** is *true* on most stores (Shopify's own `| structured_data`
   filter emits a flat `Product`), which means ~300 identical per-page warnings on a 300-product
   crawl. It is a template fact — roll it up like `shopify-template-schema-gap`.
-- **`shopify-single-offer-range`** depends on a `ProductJson`/`product-json` script id that is
+  *Fixed in `6e82ab0`:* one site-wide finding (`pages`, `examples`, largest `variants`, sorted
+  `sources`), counted once per canonical URL. Fixture: `shopify/testdata/product-flat.html`.
+- ✅ **`shopify-single-offer-range`** depends on a `ProductJson`/`product-json` script id that is
   Debut-era. Dawn and most modern themes do not emit it, so the check is a silent no-op on the
   majority of current stores. Do not mistake its silence for a clean result.
-- **`structured-missing-required` on `ItemList`** fires once per collection page on stores with a
+  *Fixed in `6e82ab0`:* prices also come from Dawn's `<variant-radios>`/`<variant-selects>`
+  JSON and from the `var meta = {"product":…}` object Shopify's analytics bootstrap puts on every
+  storefront; `price_source` names the one used. Fixtures: `product-dawn-picker.html`,
+  `product-analytics-meta.html`.
+- ✅ **`structured-missing-required` on `ItemList`** fires once per collection page on stores with a
   stub `ItemList` (Allbirds). The finding is true but is another per-page repetition of one
   template fact.
-- **`shopify-schema-client-injected`** fires on `/pages/*` and policy pages because apps load
+  *Fixed in `611ff92`, fixtures in `9190f1c`:* an `ItemList`'s required gap rolls up into one
+  site-wide `structured-missing-required` (warning, `instance` `ItemList`, rollup data shape);
+  other types stay per page. Fixtures: `structured/testdata/rollup/`.
+- ✅ **`shopify-schema-client-injected`** fires on `/pages/*` and policy pages because apps load
   sitewide. It is `info`, so tolerable; scoping to product/collection/article would tidy it.
+  *Fixed in `6e82ab0`:* scoped to product, collection and article. Fixture:
+  `seo-app-no-jsonld.html` served at all five template shapes.
 - ✅ **`[data-variant-id]`** in `variantSelectors` overcounts on swatch/thumbnail grids.
   `select[name="id"] option` and `input[name="id"]` alone are sufficient and safe.
   *Resolved in P10 Fix 2:* `variantCount` counts distinct non-empty values per selector, so a
@@ -290,7 +318,7 @@ Ranked by commercial value to a store.
 
 ---
 
-## P8 — Explanation text that is not actionable
+## ✅ P8 — Explanation text that is not actionable
 
 `internal/report/explanations.go`. The Fix field should tell a Shopify operator what to change.
 
@@ -306,18 +334,30 @@ Ranked by commercial value to a store.
 The standard to match is `shopify-schema-app-conflict`: it names the two owners, says pick one,
 and says where the setting lives.
 
+✅ *Fixed in `bec81e0`.* Each listed Fix now says what to change: `structured-missing-required`
+points at `data.missing` and `data.path` and lists the required fields per type;
+`structured-missing-merchant` names the variant Barcode field, Settings → Shipping and delivery,
+the return policy and the Google & YouTube channel; `shopify-flat-variant-product` names
+`sections/main-product.liquid` and the `| structured_data` filter and gives the ProductGroup
+loop; `structured-none` names the block per page type; the four candidate Fixes name the
+template and the fields to fill from it (the video one only since `8b0d517`).
+
 ---
 
 ## P9 — Smaller items
 
 - ✅ **CLI help text is stale.** FIXED in `fdf8023`. Also found `crawlrequest.go` — the schema MCP clients and the web API read — had been omitting the WordPress probes entirely, not just the Shopify one.
-- **(remaining items below are open)**
+- *As of 2026-12-16 every item below is fixed except the 429 note, which stays open.*
 - **Original note:** `cmd/gocrawl/crawl.go`'s `--specialized` flag still reads "AEO
   answer-lead, GEO quotable-density, WordPress security probes" and does not mention the Shopify
   `/products.json` probe. Same omission in `interactive.go` and `crawlrequest.go`. A user running
   `--help` cannot discover it.
-- **`sameURL` detects only self-canonical-or-empty.** A faceted collection canonicalised to a
+- ✅ **`sameURL` detects only self-canonical-or-empty.** A faceted collection canonicalised to a
   genuinely *different, wrong* collection is not flagged. Inherited from the plan's pseudocode.
+  *Fixed in `0238168`:* the canonical must have the collection's own path and no facet
+  parameter (host and `?page=` are not compared, so a `.myshopify.com` crawl canonicalised to the
+  primary domain stays clean); the finding gains `canonical_should_be`. The CLI help item above
+  also missed `docs/configuration.md` and the example config, fixed in `bec81e0`.
 - **App-attribution allowlist is nine entries.** An unlisted SEO app attributes to `"theme"`, so a
   real theme-vs-app conflict goes unreported. A generic fallback keyed on the
   `/extensions/<uuid>/<handle>/` URL shape was proposed and **rejected**: bundled apps (Vitals)
@@ -325,17 +365,43 @@ and says where the setting lives.
   itself. To close it safely, key on the extension UUID so one vendor's extensions collapse to one
   source, or require two unseen prefixes before flagging — either needs a fixture proving a
   same-app multi-extension page stays silent.
+  ✅ *Fixed in `6569c76`, keyed on the UUID:* a JSON-LD block inside a Shopify app block wrapper
+  (`[id^="shopify-block-"]`, `.shopify-app-block`) is attributed to the extension whose
+  `/extensions/<uuid>/<handle>-<version>/` asset that wrapper loads, one source per UUID, named
+  by the version-free handle (so two releases of one extension collapse too). A script outside an
+  app block still never claims a block, which keeps the original concern (a reviews widget's
+  script taking over the theme's blocks) closed. Fixtures: `app-block-conflict.html` (reported),
+  `app-block-same-app.html` (one UUID, two handles, plus a second UUID with the same handle:
+  silent, mutation-checked), `extension-script-outside-block.html` (silent). Review follow-up
+  `8b0d517`: names are shared by UUID and by handle in both directions, so a second UUID that
+  renders a handle the first one did joins its name (`app-block-shared-handle.html`).
 - **`structured-unresolved-id` uses page-scoped `@id` resolution.** A store declaring
   `Organization` once on its homepage and referencing it elsewhere would warn per page. Live
   evidence: 0 fires on real product and collection pages, so it ships. If it ever storms, the fix
   is a site-wide `@id` index built in `Analyze` before the per-page pass.
+  ✅ *Fixed in `fd1c823`:* the analyzer streams, so each page records the `@id`s it declares and
+  the references it leaves dangling, and `Finish` reports only those no crawled page declares.
+  Fixtures: `structured/testdata/integrity/`. Review follow-up `911b3e8`: ids are resolved
+  against each page's URL first, so a relative `#organization` on one page no longer hides a
+  dangling `#organization` on another.
 - **Crawling large Shopify stores needs `--include`.** A breadth-first crawl with a small
   `--max-pages` never descends to `/products/` — a homepage fans out to thousands of depth-1 URLs.
   Two runs totalling 55 pages never reached a product page. Use `--include '/products/'`.
-- **Some stores 429 gocrawl while `curl` succeeds**, including with a browser User-Agent set.
+  ✅ *Documented in `bec81e0`* (`docs/configuration.md`, "Reaching product pages on a large
+  store"). A bare `--include '/products/'` on a root seed crawls zero pages, because the
+  include filter rejects the seed, so the doc gives `--from-sitemap --include '/products/'` and
+  a `/collections/all` seed with `--include '/collections/all|/products/'` instead.
+- **Open — Some stores 429 gocrawl while `curl` succeeds**, including with a browser User-Agent set.
   Pre-existing, outside this work, but it affects real Shopify audits.
-- `docs/architecture.md` and `docs/roadmap.md` are stale (roadmap says "Twenty-one analyzers"; the
+  *Note 2026-12-16:* the cause is not visible in the code. The engine already halves its rate on
+  429/503 and honours `Retry-After` (`internal/crawler/adaptive.go`), and the User-Agent is
+  configurable, so the difference from `curl` is probably something the server fingerprints that
+  gocrawl does not control per request (TLS/HTTP-2 fingerprint, concurrent connections, request
+  headers beyond User-Agent). Finding out needs a reproduction against a store that does it, which
+  this branch could not do (no crawling third-party sites to test).
+- ✅ `docs/architecture.md` and `docs/roadmap.md` are stale (roadmap says "Twenty-one analyzers"; the
   architecture package map omits `shopify`, `botwall` and `consent`). Pre-existing.
+  *Resolved before 2026-12-16:* checked then, neither is stale any more.
 
 ---
 
@@ -445,12 +511,18 @@ Spec: [`../specs/2026-09-17-dermalogica-functional-fixes-design.md`](../specs/20
   blanks in one property of one node on a page). Counting per node keeps a nested `Brand` from
   being counted again through its `Product`, and a repeated `@id` declaration from doubling the
   count. The Fix text points Shopify stores at the theme's social-link settings.
-- **Open — `botwall-captcha-widget` fires on every page from a newsletter reCAPTCHA.** A
+- ✅ **`botwall-captcha-widget` fires on every page from a newsletter reCAPTCHA.** A
   sitewide newsletter signup form embedding reCAPTCHA reads as a bot challenge on each page.
   Pre-existing `botwall` analyzer, unrelated to this branch.
+  *Fixed in `c42f28c`:* a CAPTCHA whose visible widgets all sit in a form with a field to fill in
+  (email, phone, password, message), or a script-only reCAPTCHA v3 next to such a form, no
+  longer reads as a wall on a short page (it used to be `botwall-challenge` on policy pages), and
+  `botwall-captcha-widget` is one site-wide info finding with `pages` and `examples`. A thin page
+  whose only form is the CAPTCHA is still a challenge. Fixtures: `botwall/testdata/`.
 - **Open — Cloudflare returned 429 at 2 req/s.** dermalogica.nl rate-limited the crawl at
   2 req/s. Pre-existing; see the P9 note on stores that 429 gocrawl
-  while `curl` succeeds.
+  while `curl` succeeds. *Note 2026-12-16:* left open for the same reason; a slower `--rate` or
+  an allow-listed crawler IP is the workaround until it is reproduced.
 
 ---
 
@@ -478,8 +550,11 @@ Both reviews independently verified these; they are settled.
   manufacturing a conflict with itself is unbounded wrong output; a missing finding is bounded
   silence. The recorded exit condition — key on the extension UUID, not the handle, so one
   vendor's N extensions collapse to one source — is the correct one.
+  *2026-12-16:* that exit condition is now built (`6569c76`), with the same-app fixture.
 - **Page-scoped `@id` resolution ships.** 0 live fires on real product and collection pages, it is
   `warning` not `error`, and a site-wide index is a real design cost for a theoretical risk.
+  *2026-12-16:* the site-wide index was built anyway (`fd1c823`); streaming made it cheap, since
+  each page already keeps facts for `Finish`.
 
 ---
 

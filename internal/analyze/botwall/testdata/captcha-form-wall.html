@@ -1,0 +1,13 @@
+<!doctype html>
+<html><head><title>Shop</title>
+<script src="https://www.google.com/recaptcha/api.js" async defer></script>
+</head><body>
+<form method="post" action="/challenge">
+  <input type="hidden" name="token" value="abc">
+  <div class="g-recaptcha" data-sitekey="6LcTESTKEY000000000000000000000000000000"></div>
+  <button type="submit">Continue</button>
+</form>
+<footer>
+  <form method="post" action="/contact#newsletter"><input type="email" name="contact[email]"><button>Subscribe</button></form>
+</footer>
+</body></html>

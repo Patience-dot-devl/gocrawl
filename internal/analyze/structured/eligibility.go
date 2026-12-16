@@ -149,6 +149,16 @@ func exemptFromEligibility(path string) bool {
 	return false
 }
 
+// missingRequiredCode is the required-field gap. It is a per-page finding, except for the
+// types in templateRequired, whose gap rolls up into one site-wide finding.
+const missingRequiredCode = "structured-missing-required"
+
+// templateRequired lists the types whose required-field gap is a template fact rather than a
+// page fact. A theme that prints a stub ItemList (a list with no itemListElement) prints it on
+// every collection page, so a per-page finding would repeat one fact once per collection. The
+// gap rolls up like the recommended tier, at the warning the per-page finding had.
+var templateRequired = map[string]bool{"ItemList": true}
+
 // requiredIssues checks every eligible node against its type's field tiers. Required gaps are
 // returned as per-page issues and recorded as ineligible opportunities; recommended and
 // merchant gaps go into the rollup, which the caller renders once per crawl.
@@ -164,10 +174,14 @@ func requiredIssues(p *crawler.Page, g schemaorg.Graph, roll *rollRecorder, opp 
 			if !known {
 				continue
 			}
-			if missing := missingFields(g, n, spec.required, nil); len(missing) > 0 {
+			missing := missingFields(g, n, spec.required, nil)
+			if len(missing) > 0 && templateRequired[ty] {
+				roll.add(missingRequiredCode, ty, missing, p.FinalURL, canonical)
+				opp.add(p, ty, gapIneligible, missing)
+			} else if len(missing) > 0 {
 				issues = append(issues, analyze.Issue{
 					Analyzer: "structured", URL: p.FinalURL, Severity: analyze.Warning,
-					Code:    "structured-missing-required",
+					Code:    missingRequiredCode,
 					Message: "Structured-data object is missing required schema.org fields",
 					Data:    map[string]any{"type": ty, "missing": missing, "path": n.Path},
 				})

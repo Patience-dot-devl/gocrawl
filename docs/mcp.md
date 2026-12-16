@@ -103,7 +103,7 @@ fields fall back to the built-in defaults:
 
 **Output** ([`CrawlOutput`](../internal/mcpserver/server.go)): `{ "report": <Report> }`, where
 `<Report>` is the crawl report documented in the [Output reference](output.md), without its
-`site_map` tree: `seed`, `started_at`, `finished_at`, `pages_crawled`, `preset`, `analyzers`,
+`site_map` tree and `extractions` table: `seed`, `started_at`, `finished_at`, `pages_crawled`, `preset`, `analyzers`,
 `summary`, `issues`, `notes` and `coverage`.
 
 Example call arguments:

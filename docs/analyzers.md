@@ -1,13 +1,13 @@
 ---
 id: "analyzers"
 title: "Analyzers"
-scope: "What each of the twenty-five analyzers checks (technical SEO + SEA + AI search + WordPress + Shopify), with every issue code, severity, threshold, and `data` field."
+scope: "What each of the twenty-six analyzers checks (technical SEO + SEA + AI search + WordPress + Shopify + custom extraction), with every issue code, severity, threshold, and `data` field."
 topic: "reference"
 status: "current"
 superseded_by: []
 updated: 2026-12-16
 depends_on: ["output.md", "configuration.md", "architecture.md", "roadmap.md"]
-sources: ["../internal/runner/runner.go", "../internal/analyze/seo/seo.go", "../internal/analyze/httpx/httpx.go", "../internal/analyze/links/links.go", "../internal/analyze/links/external.go", "../internal/analyze/robotscheck/robotscheck.go", "../internal/analyze/sitemap/sitemap.go", "../internal/analyze/structured/", "../internal/analyze/schemaorg/", "../internal/analyze/perf/perf.go", "../internal/analyze/images/images.go", "../internal/analyze/urls/urls.go", "../internal/analyze/security/", "../internal/analyze/pagination/pagination.go", "../internal/analyze/hreflang/hreflang.go", "../internal/analyze/amp/amp.go", "../internal/analyze/duplicates/duplicates.go", "../internal/analyze/content/content.go", "../internal/analyze/botwall/botwall.go", "../internal/analyze/wordpress/wordpress.go", "../internal/analyze/shopify/", "../internal/analyze/utm/utm.go", "../internal/analyze/tracking/tracking.go", "../internal/analyze/datalayer/datalayer.go", "../internal/analyze/landing/landing.go", "../internal/analyze/consent/", "../internal/analyze/aeo/aeo.go", "../internal/analyze/geo/geo.go"]
+sources: ["../internal/runner/runner.go", "../internal/analyze/seo/seo.go", "../internal/analyze/httpx/httpx.go", "../internal/analyze/links/links.go", "../internal/analyze/links/external.go", "../internal/analyze/robotscheck/robotscheck.go", "../internal/analyze/sitemap/sitemap.go", "../internal/analyze/structured/", "../internal/analyze/schemaorg/", "../internal/analyze/perf/perf.go", "../internal/analyze/images/images.go", "../internal/analyze/urls/urls.go", "../internal/analyze/security/", "../internal/analyze/pagination/pagination.go", "../internal/analyze/hreflang/hreflang.go", "../internal/analyze/amp/amp.go", "../internal/analyze/duplicates/duplicates.go", "../internal/analyze/content/content.go", "../internal/analyze/botwall/botwall.go", "../internal/analyze/wordpress/wordpress.go", "../internal/analyze/shopify/", "../internal/analyze/utm/utm.go", "../internal/analyze/tracking/tracking.go", "../internal/analyze/datalayer/datalayer.go", "../internal/analyze/landing/landing.go", "../internal/analyze/consent/", "../internal/analyze/aeo/aeo.go", "../internal/analyze/geo/geo.go", "../internal/analyze/extract/"]
 ---
 # Analyzer reference
 
@@ -15,12 +15,13 @@ An **analyzer** is a single, self-contained check. Each one consumes the crawl r
 emits zero or more [`Issue`](output.md#issue) values. An issue has a `severity`
 (`error`, `warning`, or `info`), a stable `code`, a `message`, and an optional `data` map.
 
-gocrawl ships twenty-five analyzers, run in this registration order
+gocrawl ships twenty-six analyzers, run in this registration order
 ([`runner.BuildRegistry`](../internal/runner/runner.go)):
 the technical/on-page set `seo`, `redirects`, `links`, `robots`, `sitemap`, `structured`,
 `perf`, `images`, `urls`, `security`, `pagination`, `hreflang`, `amp`, `duplicates`,
 `content`, `botwall`, the CMS-specific `wordpress` and `shopify`, the SEA analyzers `utm`,
-`tracking`, `datalayer`, `landing`, `consent`, and the AI-search analyzers `aeo`, `geo`.
+`tracking`, `datalayer`, `landing`, `consent`, the AI-search analyzers `aeo`, `geo`, and
+`extract`, which runs your own extraction rules and does nothing without them.
 
 List them at any time:
 
@@ -198,14 +199,14 @@ have.
 | `structured-invalid-jsonld` | error | page | A JSON-LD block is not valid JSON | `error` |
 | `structured-none` | info | page | The parsed graph has zero typed nodes and zero parse errors | — |
 | `structured-data` | info | page | JSON-LD found; lists the de-duplicated `@type`s, including nested ones | `types` |
-| `structured-missing-required` | warning | page | A typed object omits a field its rich result requires | `type`, `missing`, `path` |
+| `structured-missing-required` | warning | page | A typed object omits a field its rich result requires. A stub `ItemList` (no `itemListElement`) is a theme fact repeated on every collection page, so its gap is reported once for the site instead, with the rollup data shape (`missing` maps field to page count) and `instance` `ItemList` | `type`, `missing`, `path`; site rollup: `type`, `missing`, `fields`, `pages`, `examples` |
 | `structured-missing-recommended` | info | **site** | A type omits recommended fields, aggregated across the crawl | `type`, `missing`, `fields`, `pages`, `examples` |
 | `structured-missing-merchant` | warning | **site** | `Product`/`ProductGroup` omits Google Merchant listing fields, aggregated | `type`, `missing`, `fields`, `pages`, `examples` |
 | `structured-identifier-on-offer` | warning | **site** | `Product`/`ProductGroup` has no `gtin*`/`mpn` of its own (nor, for a group, on its variants) but its offers do (`offers.<id>`, or `hasVariant.offers.<id>` for a group); `missing` names the properties found; those pages drop the identifier group from `structured-missing-merchant`; aggregated | `type`, `missing`, `fields`, `pages`, `examples` |
 | `structured-variant-incomplete` | warning | **site** | A `ProductGroup`'s inline `hasVariant` entries omit `name`, `image`, `offers.price`, `offers.priceCurrency`, `sku`/GTIN, or a `variesBy` dimension; url-only variant references are skipped; aggregated | `type`, `missing`, `fields`, `pages`, `examples` |
 | `structured-duplicate-type` | warning | page | A page-level type is declared in two or more JSON-LD blocks | `type`, `blocks` |
 | `structured-conflicting-value` | error | page | Duplicate blocks disagree on `name`, `sku`, or an `offers` field | `type`, `field`, `values` |
-| `structured-unresolved-id` | warning | page | An `@id` reference has no matching node on the page | `id`, `property`, `type` |
+| `structured-unresolved-id` | warning | page | An `@id` reference has no matching node on the page or on any other crawled page (an `Organization` declared once on the homepage and referenced from other pages is not reported). Emitted after the crawl, in crawl order | `id`, `property`, `type` |
 | `structured-relative-url` | warning | page | A URL property holds a relative path | `type`, `property`, `value` |
 | `structured-empty-url` | info | **site** | A URL property (`url`, `image`, `logo`, `thumbnailUrl`, `contentUrl`, `embedUrl`, `sameAs`) holds an empty or whitespace-only string (an absent property does not count); aggregated per type (`missing` maps property to page count, `empty` the largest number of blank entries in one property of one node on a page) | `type`, `missing`, `fields`, `pages`, `examples`, `empty` |
 | `structured-invalid-date` | warning | page | A date property is not ISO 8601 | `type`, `property`, `value` |
@@ -213,8 +214,8 @@ have.
 | `structured-price-mismatch` | error | page | `offers.price` differs from the single price rendered on the page | `markup`, `page` |
 | `structured-breadcrumb-candidate` | warning | **site** | Breadcrumb-styled nav with ≥2 links, no `BreadcrumbList`; aggregated (`missing` is `{"BreadcrumbList": pages}`, `links` the largest link count seen). Was page-scoped before, so `gocrawl compare` against a report saved earlier re-keys it once | `type`, `missing`, `fields`, `pages`, `examples`, `links` |
 | `structured-product-candidate` | warning | page | Product/price microdata, or a price co-located with a cart/buy call-to-action (same `<form>`, or a bounded ancestor if none), for one or two such pairs, with no `Product`/`Offer` | `signal` |
-| `structured-article-candidate` | warning | page | A 150+ word `<article>` with an author or date signal, no article type | `words` |
-| `structured-video-candidate` | warning | page | A `<video>` or YouTube/Vimeo embed, no `VideoObject` | `src` |
+| `structured-article-candidate` | warning | page | The first `<article>` with 150+ words that is not a product card (one holding an add-to-cart form, `form[action*="/cart/add"]`, counts only with an `h1` or `itemprop=headline` and 150+ words outside the form: a shoppable post), with an author signal or a `<time datetime>` inside that article (or `article:published_time`/`article:modified_time` meta), and no article type | `words` |
+| `structured-video-candidate` | warning | page | A playable `<video>` (with `controls`, or with a `poster` and neither `autoplay muted` nor `loop`) or a YouTube/Vimeo embed that is not a background loop (Vimeo `background=1`, or YouTube `autoplay=1` + `mute=1` + `loop=1`), no `VideoObject` | `src` (the video's `src`, its first `<source>`, `poster: <url>`, or `<video controls>`) |
 | `structured-opportunity` | info | **site** | Ranks the pages that earn no rich result by the fix they share: one issue per URL section, type, and gap (`absent` from a candidate check, `ineligible` from `structured-missing-required`), top 20 by score. See [Opportunity ranking](#opportunity-ranking) | `rank`, `score`, `type`, `gap`, `section`, `pages`, `inlinks`, `type_weight`, `missing` (ineligible only), `examples` |
 
 > **Field tiers.** Each recognized type carries a *required* set (absence blocks the rich
@@ -227,7 +228,7 @@ have.
 > it, since Google documents `gtin`/`mpn` on the `Product`; such pages are reported as
 > `structured-identifier-on-offer` rather than as missing an identifier.
 
-> **Why six of them are site-scoped.** A theme either emits `aggregateRating` or it does not,
+> **Why six of them are site-scoped (plus the stub `ItemList` required gap).** A theme either emits `aggregateRating` or it does not,
 > so a recommended-field gap repeats identically on every page of a template. The same holds
 > for a breadcrumb trail rendered without `BreadcrumbList`, and for blank URLs left by theme
 > settings never filled in. Those six codes
@@ -589,10 +590,17 @@ hCaptcha, AWS WAF, DataDome, PerimeterX/HUMAN, and Imperva Incapsula.
 | Code | Severity | Triggered when | `data` |
 | --- | --- | --- | --- |
 | `botwall-challenge` | warning | A vendor interstitial marker matched, or a CAPTCHA-widget marker matched on a page that looks like a wall (blocking status `401/403/429/503`, a challenge-style `<title>`, or almost no other content). A challenge-style title on a blocking status with no known vendor is reported as `provider: "Unknown"`. | `provider`, `signals`, `status` |
-| `botwall-captcha-widget` | info | A reCAPTCHA / hCaptcha / Turnstile widget is embedded in an otherwise-normal page (e.g. a contact form) — present, but not a block | `provider`, `providers`, `signals` |
+| `botwall-captcha-widget` | info | A reCAPTCHA / hCaptcha / Turnstile widget is embedded in otherwise-normal pages (e.g. a contact or newsletter form) — present, but not a block. Reported once for the site (issue `url` is the site base) | `provider` (first of `providers`), `providers`, `signals` (both sorted, across pages), `pages`, `examples` |
 
 > The widget-vs-wall distinction is deliberate: a reCAPTCHA on a full contact page is `info`,
-> while the same widget on a thin/blocking page is a `botwall-challenge`. When you see
+> while the same widget on a thin/blocking page is a `botwall-challenge`. A CAPTCHA that belongs
+> to a form a visitor fills in is not a wall even on a thin page: some `<form>` holds an email,
+> phone, password or message field, and every visible widget (`.g-recaptcha`, `.h-captcha`,
+> `.cf-turnstile`, `[data-sitekey]`) sits in such a form — or there is none, as with a
+> script-only reCAPTCHA v3. That is the sitewide newsletter signup, which used to read as a wall
+> on every short policy page. A blocking status or a challenge-style title still makes it a
+> `botwall-challenge`. Widget pages roll up into one finding, because a sitewide form would
+> otherwise repeat it on every page. When you see
 > `botwall-challenge`, treat that page's other findings as unreliable and re-crawl from an
 > allow-listed IP/User-Agent or at a lower rate.
 
@@ -692,12 +700,12 @@ per canonical URL, so a product's `/collections/<c>/products/<h>` copy canonical
 | --- | --- | --- | --- | --- |
 | `shopify-detected` | info | **site** | A strong fingerprint (`Shopify.theme`, `shopify-features`) is found on any crawled page, or a response carries `X-ShopId`/`X-Shopify-Stage`; weak fingerprints alone never trigger this | `signals`, `theme`, `theme_id` |
 | `shopify-template-schema-gap` | warning | **site** | One or more crawled, `200`-status HTML pages of a template lack a schema.org type that template should carry | `template`, `expected`, `pages`, `examples` |
-| `shopify-schema-app-conflict` | error | page | The page's `Product` JSON-LD is attributed to two or more different script sources (typically the theme and an SEO app) | `sources` |
-| `shopify-schema-client-injected` | info | page | The page's raw HTML has zero JSON-LD nodes, its template is not `utility`/`unknown`, and a recognized structured-data app's script is present | `app`, `apps`, `template` |
-| `shopify-flat-variant-product` | warning | page | A `product`-template page exposes 2+ variants — distinct variant ids in the DOM, or distinct `?variant=` ids in the offer URLs of its page-level `Product` — declares one or more `Product` nodes, none of which carries `hasVariant`/`isVariantOf`, and the page declares no `ProductGroup` type either | `variants`, `source` (`dom`, `offers`, or `dom+offers` when both agree) |
-| `shopify-single-offer-range` | info | page | The page's embedded variant JSON has 2+ distinct prices, a `Product` node declares exactly one `Offer`, and no `AggregateOffer` is present | `prices`, `variants` |
+| `shopify-schema-app-conflict` | error | page | The page's `Product` JSON-LD is attributed to two or more different sources (typically the theme and an SEO app) | `sources` (sorted; an unlisted app is named by its theme app extension handle) |
+| `shopify-schema-client-injected` | info | page | The page's raw HTML has zero JSON-LD nodes, its template is `product`, `collection` or `article` (apps load sitewide, so `/pages/*` and policy pages say nothing), and a recognized structured-data app's script is present | `app`, `apps`, `template` |
+| `shopify-flat-variant-product` | warning | **site** | One or more `product`-template pages expose 2+ variants — distinct variant ids in the DOM, or distinct `?variant=` ids in the offer URLs of a page-level `Product` — declare one or more `Product` nodes, none of which carries `hasVariant`/`isVariantOf`, and declare no `ProductGroup` type either. Shopify's own `| structured_data` filter produces this, so it is a template fact, reported once and counted once per canonical URL. Was page-scoped before, so `gocrawl compare` against a report saved earlier re-keys it once | `pages`, `examples`, `variants` (largest seen), `sources` (sorted: `dom`, `offers`, `dom+offers` when both agree on a page) |
+| `shopify-single-offer-range` | info | page | The page's variant prices have 2+ distinct values, a `Product` node declares exactly one `Offer`, and no `AggregateOffer` is present. Prices come from the first of: a `ProductJson`/`product-json` script (Debut-era themes), the JSON array inside Dawn's `<variant-radios>`/`<variant-selects>`, or the `var meta = {"product":…}` object Shopify's analytics bootstrap adds to every storefront | `prices`, `variants`, `price_source` (`product-json`, `variant-picker`, `analytics`) |
 | `shopify-indexable-utility` | warning | page | A `utility`-template page (`/search`, `/cart`, `/account/*`, `/challenge`, `/checkouts`, `/orders`, `/password`) is indexable — no `noindex` in meta robots or `X-Robots-Tag` | `path` |
-| `shopify-indexable-facet` | warning | page | A `collection` URL carries a faceting query parameter (`sort_by`, `filter.*`, `constraint`, `pf_*`, `grid_list`) and its canonical is empty or points at itself rather than the unfiltered collection | `parameter`, `canonical` |
+| `shopify-indexable-facet` | warning | page | A `collection` URL carries a faceting query parameter (`sort_by`, `filter.*`, `constraint`, `pf_*`, `grid_list`) and its canonical is not the unfiltered collection: empty, carrying a facet parameter itself, or naming another path. Only the path is compared, so a canonical on the store's primary domain, or one keeping `?page=`, is fine | `parameter`, `canonical`, `canonical_should_be` |
 | `shopify-duplicate-product-path` | warning | page | A product is reached via `/collections/<c>/products/<handle>` and its canonical is empty or does not equal the `/products/<handle>` form | `canonical`, `canonical_should_be` |
 | `shopify-products-json-exposed` ⚙︎ | info | **site** | `/products.json?limit=1` answers an unauthenticated request with at least one product | `sample_handle` |
 
@@ -731,10 +739,20 @@ per canonical URL, so a product's `/collections/<c>/products/<h>` copy canonical
 > prefix or it will point a canonical at a path that does not exist in that market.
 
 > **Attribution is by script attributes, never contents.** Each JSON-LD block is attributed to
-> the app named in its own `src`/`id`/`class`, else to the nearest recognized app script before
-> it, else to the theme. An app's name appears inside unrelated inline JSON often enough that
-> matching on script *contents* would misattribute blocks. Recognized apps: JSON-LD for SEO,
-> Schema Plus, SearchPie, Schema App, SEOAnt, Yoast for Shopify, TinyIMG, Smart SEO, Avada SEO.
+> the app named in its own `src`/`id`/`class`, else to the theme app extension whose app block
+> wraps it, else to the nearest recognized app script before it, else to the theme. An app's
+> name appears inside unrelated inline JSON often enough that matching on script *contents*
+> would misattribute blocks. Recognized apps: JSON-LD for SEO, Schema Plus, SearchPie, Schema
+> App, SEOAnt, Yoast for Shopify, TinyIMG, Smart SEO, Avada SEO.
+>
+> An app outside that list is recognized only through Shopify's app block wrapper
+> (`[id^="shopify-block-"]`, `.shopify-app-block`): a block inside one is attributed to the
+> extension whose asset (`/extensions/<uuid>/<handle>-<version>/…`) the wrapper loads. A UUID
+> and a version-free handle seen together share one name (the first handle of the pair), so a
+> bundled app with several extensions under one UUID, or a second UUID that renders a handle
+> the first one did, is one source and never conflicts with itself. A script outside an app block never claims a block: reviews widgets and chat apps
+> load scripts everywhere, and letting them would hand the theme's blocks to whichever app
+> loaded last.
 
 > **Raw mode sees what every crawler sees.** Shopify themes render JSON-LD server-side, so a
 > raw crawl finds it. Several SEO apps inject it with JavaScript instead; when one is installed
@@ -750,8 +768,8 @@ per canonical URL, so a product's `/collections/<c>/products/<h>` copy canonical
 > the page takes the maximum across selectors rather than summing them. Many themes use picker
 > markup no selector recognizes, so a second source counts the distinct `variant` query
 > parameters in the `url` of every `Offer` on a page-level `Product` (one not nested under a list
-> property such as `isRelatedTo`). The page's count is the larger of the two, and `source` says
-> which supplied it.
+> property such as `isRelatedTo`). The page's count is the larger of the two; the site-wide
+> finding's `sources` lists which supplied the counts.
 
 ---
 
@@ -1007,6 +1025,31 @@ page.
 >
 > ⚙︎ `geo-low-quotable-density` is an **opt-in specialized check**, off by default. See
 > [the note below](#specialized-ai-search-checks).
+
+---
+
+## `extract` — custom extraction rules
+
+Source: [`internal/analyze/extract/`](../internal/analyze/extract/). Runs the CSS-selector and
+regex rules you configure under `extract.rules` or with `--extract` (see
+[Custom extraction](configuration.md#custom-extraction)) on every HTML page with a 2xx status,
+and lists the values each rule found per URL in the report: the JSON `extractions` field, the
+HTML report's Extraction tab, and `--extract-csv` (see [Extracted values](output.md#extracted-values)).
+The values are data, not issues. Without rules the analyzer does nothing; with rules it runs
+even when a preset or `analyzers.enabled` leaves it out, unless `analyzers.disabled` names it.
+
+A rule becomes a check with `required` or `forbidden`:
+
+| Code | Severity | Triggered when | `data` |
+| --- | --- | --- | --- |
+| `extract-missing` | the rule's `severity` (default warning) | A `required` rule found nothing on a page it applies to (no match, no element with the attribute, or a count of zero) | `rule`, `instance` |
+| `extract-forbidden` | the rule's `severity` (default warning) | A `forbidden` rule found something on a page it applies to | `rule`, `instance`, `values` |
+
+> A page a rule applies to is a 2xx HTML page whose URL matches the rule's `urls` pattern (every
+> page when it has none). `instance` holds the rule name, so `gocrawl compare` keeps one finding
+> per rule when several fail on one page. Under `--render headless` rules read the rendered
+> page; `source: raw` reads the HTML as served, which is how to assert that a value is in the
+> server response rather than added by JavaScript.
 
 ---
 

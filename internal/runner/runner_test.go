@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/Patience-dot-devl/gocrawl/internal/analyze"
+	"github.com/Patience-dot-devl/gocrawl/internal/analyze/extract"
 	"github.com/Patience-dot-devl/gocrawl/internal/config"
 	"github.com/Patience-dot-devl/gocrawl/internal/crawler"
 	"github.com/Patience-dot-devl/gocrawl/internal/htmlarchive"
@@ -563,13 +565,26 @@ func otherHost(u string) string {
 var streamingAnalyzers = []string{"seo", "redirects", "images", "urls", "tracking", "utm", "aeo", "botwall",
 	"robots", "perf", "content", "duplicates", "amp", "pagination", "hreflang",
 	"links", "security", "landing", "datalayer", "consent", "sitemap", "geo",
-	"structured", "shopify", "wordpress"}
+	"structured", "shopify", "wordpress", "extract"}
 
 // equivalenceRegistry turns on the opt-in passes whose findings come from facts recorded
 // during the crawl: the security audit (a meta referrer policy) and the external check (the
 // resources a page loads).
-func equivalenceRegistry(cfg config.Config) RegistryOptions {
-	return RegistryOptions{SecurityAudit: true, CheckExternal: true, IgnoreExternalTagging: cfg.Analyzers.IgnoreExternalTagging}
+func equivalenceRegistry(t *testing.T, cfg config.Config) RegistryOptions {
+	t.Helper()
+	rules, err := extract.Compile(cfg.Extract.Rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return RegistryOptions{SecurityAudit: true, CheckExternal: true, IgnoreExternalTagging: cfg.Analyzers.IgnoreExternalTagging, ExtractRules: rules}
+}
+
+// equivalenceExtractRules trip both extract findings on equivalenceSite: /a has no h1, and
+// /products/tee-red carries a canonical link.
+var equivalenceExtractRules = []config.ExtractRule{
+	{Name: "h1", Type: "css", Expr: "h1", Required: true},
+	{Name: "price", Type: "regex", Expr: `\$(\d+\.\d+)`},
+	{Name: "canonical", Type: "css", Expr: "link[rel=canonical]", Value: "attr", Attribute: "href", Forbidden: true},
 }
 
 // equivalenceSite serves pages that trip each streaming analyzer: missing titles, images
@@ -643,6 +658,7 @@ func TestRunStreamingMatchesBatchAnalysis(t *testing.T) {
 	cfg.Analyzers.SecurityAudit = true
 	cfg.Analyzers.CheckExternal = true
 	cfg.Output.PerPageInfo = true
+	cfg.Extract.Rules = equivalenceExtractRules
 
 	rep, err := Run(context.Background(), cfg, site.URL)
 	if err != nil {
@@ -657,17 +673,22 @@ func TestRunStreamingMatchesBatchAnalysis(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg := BuildRegistry(crawler.NewHTTPFetcher(opts), equivalenceRegistry(cfg))
+	reg := BuildRegistry(crawler.NewHTTPFetcher(opts), equivalenceRegistry(t, cfg))
 	analyzers, _ := planAnalyzers(reg, cfg.Analyzers, cfg.Crawl.StripQuery)
 	if !analyze.NewPipeline(analyzers).Streams() {
 		t.Fatalf("not every analyzer in %v streams", streamingAnalyzers)
 	}
 	batch := analyze.Run(context.Background(), analyzers, result)
+	// Run moves the extract analyzer's values out of the issues into rep.Extractions.
+	batchIssues, batchValues := extract.Split(batch)
+	if rep.Extractions == nil || !reflect.DeepEqual(rep.Extractions.Pages, batchValues) {
+		t.Errorf("streamed extraction values differ from batch analysis\n got  %+v\n want %+v", rep.Extractions, batchValues)
+	}
 
 	// The two crawls measure response times separately, so perf's response-time findings can
 	// differ between them; TestStreamingMatchesBatchOnOneCrawl compares those exactly.
 	got, _ := json.Marshal(withoutTimings(rep.Issues))
-	want, _ := json.Marshal(withoutTimings(batch))
+	want, _ := json.Marshal(withoutTimings(batchIssues))
 	if string(got) != string(want) {
 		t.Errorf("streaming issues differ from batch analysis\n got  %s\n want %s", got, want)
 	}
@@ -685,7 +706,7 @@ func TestRunStreamingMatchesBatchAnalysis(t *testing.T) {
 	for _, is := range batch {
 		codes[is.Code] = true
 	}
-	for _, code := range []string{"resource-broken", "landing-missing-title", "consent-mode-after-tags", "geo-missing-author", "security-hsts-no-subdomains",
+	for _, code := range []string{"extract-missing", "extract-forbidden", "resource-broken", "landing-missing-title", "consent-mode-after-tags", "geo-missing-author", "security-hsts-no-subdomains",
 		"structured-opportunity", "structured-missing-recommended", "shopify-detected", "shopify-template-schema-gap", "wp-detected", "wp-ugly-permalink"} {
 		if !codes[code] {
 			t.Errorf("the fixture trips no %s finding", code)
@@ -719,6 +740,7 @@ func TestStreamingMatchesBatchOnOneCrawl(t *testing.T) {
 	cfg := config.Default()
 	cfg.Crawl.Concurrency = 1
 	cfg.Analyzers.Enabled = streamingAnalyzers
+	cfg.Extract.Rules = equivalenceExtractRules
 	opts, err := cfg.ToOptions()
 	if err != nil {
 		t.Fatal(err)
@@ -727,7 +749,7 @@ func TestStreamingMatchesBatchOnOneCrawl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg := BuildRegistry(crawler.NewHTTPFetcher(opts), equivalenceRegistry(cfg))
+	reg := BuildRegistry(crawler.NewHTTPFetcher(opts), equivalenceRegistry(t, cfg))
 	analyzers, _ := planAnalyzers(reg, cfg.Analyzers, cfg.Crawl.StripQuery)
 
 	batch := analyze.Run(context.Background(), analyzers, result)

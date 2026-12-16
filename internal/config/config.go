@@ -30,7 +30,69 @@ type Config struct {
 	Crawl     CrawlConfig     `mapstructure:"crawl"`
 	Output    OutputConfig    `mapstructure:"output"`
 	Analyzers AnalyzersConfig `mapstructure:"analyzers"`
+	Extract   ExtractConfig   `mapstructure:"extract"`
 	Store     StoreConfig     `mapstructure:"store"`
+}
+
+// ExtractConfig holds the custom extraction rules run by the `extract` analyzer
+// (internal/analyze/extract). No rules means the analyzer does nothing.
+type ExtractConfig struct {
+	Rules []ExtractRule `mapstructure:"rules"`
+}
+
+// ExtractRule is one custom extraction rule as written in the config file or given with
+// --extract. It is plain data: extract.Compile validates it and compiles the selector or
+// pattern. See docs/configuration.md for what each field means.
+type ExtractRule struct {
+	Name      string `mapstructure:"name"`
+	Type      string `mapstructure:"type"`
+	Expr      string `mapstructure:"expr"`
+	Value     string `mapstructure:"value"`
+	Attribute string `mapstructure:"attribute"`
+	Group     *int   `mapstructure:"group"`
+	Limit     int    `mapstructure:"limit"`
+	Source    string `mapstructure:"source"`
+	URLs      string `mapstructure:"urls"`
+	Required  bool   `mapstructure:"required"`
+	Forbidden bool   `mapstructure:"forbidden"`
+	Severity  string `mapstructure:"severity"`
+}
+
+// extractKinds maps the KIND of an --extract NAME=KIND:EXPR flag to a rule's type and value.
+var extractKinds = map[string][2]string{
+	"css":         {"css", "text"},
+	"css-html":    {"css", "html"},
+	"css-count":   {"css", "count"},
+	"regex":       {"regex", "match"},
+	"regex-count": {"regex", "count"},
+}
+
+// ParseExtractFlag parses the --extract shorthand NAME=KIND:EXPR into a rule. KIND is css,
+// css@ATTR, css-html, css-count, regex or regex-count; it ends at the first colon, so EXPR may
+// contain colons. The rule is not validated beyond its shape: extract.Compile does that.
+func ParseExtractFlag(s string) (ExtractRule, error) {
+	name, rest, ok := strings.Cut(s, "=")
+	if !ok || strings.TrimSpace(name) == "" {
+		return ExtractRule{}, fmt.Errorf("--extract %q: want NAME=KIND:EXPR, e.g. h1=css:h1", s)
+	}
+	kind, expr, ok := strings.Cut(rest, ":")
+	if !ok || expr == "" {
+		return ExtractRule{}, fmt.Errorf("--extract %q: want NAME=KIND:EXPR, e.g. h1=css:h1", s)
+	}
+	r := ExtractRule{Name: strings.TrimSpace(name), Expr: expr}
+	if base, attr, isAttr := strings.Cut(kind, "@"); isAttr {
+		if base != "css" || attr == "" {
+			return ExtractRule{}, fmt.Errorf("--extract %q: an attribute is written css@ATTR", s)
+		}
+		r.Type, r.Value, r.Attribute = "css", "attr", attr
+		return r, nil
+	}
+	tv, known := extractKinds[kind]
+	if !known {
+		return ExtractRule{}, fmt.Errorf("--extract %q: unknown kind %q (want css, css@ATTR, css-html, css-count, regex or regex-count)", s, kind)
+	}
+	r.Type, r.Value = tv[0], tv[1]
+	return r, nil
 }
 
 // StoreConfig controls the on-disk crawl store used by `--save`, `gocrawl history`, and
@@ -120,6 +182,9 @@ type OutputConfig struct {
 	// (internal/htmlarchive), so it can be read or analyzed later without recrawling. The
 	// directory must not already hold another crawl's HTML.
 	SaveHTML string `mapstructure:"save_html"`
+	// ExtractCSV, when set, writes the custom extraction values (extract.rules) to this path as
+	// a wide CSV: one row per page, one column per rule.
+	ExtractCSV string `mapstructure:"extract_csv"`
 }
 
 // AnalyzersConfig selects which analyzers run.
@@ -211,6 +276,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("output.per_page_info", d.Output.PerPageInfo)
 	v.SetDefault("output.fail_on", d.Output.FailOn)
 	v.SetDefault("output.save_html", d.Output.SaveHTML)
+	v.SetDefault("output.extract_csv", d.Output.ExtractCSV)
 	v.SetDefault("crawl.urls", d.Crawl.URLs)
 	v.SetDefault("crawl.from_sitemap", d.Crawl.FromSitemap)
 	v.SetDefault("crawl.max_depth", d.Crawl.MaxDepth)
@@ -248,6 +314,9 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("analyzers.security_audit", d.Analyzers.SecurityAudit)
 	v.SetDefault("analyzers.ignore_external_tagging", d.Analyzers.IgnoreExternalTagging)
 	v.SetDefault("store.dir", d.Store.Dir)
+	// extract.rules is deliberately not registered: a list of rule objects has no sensible
+	// GOCRAWL_* environment form, and registering it would only make such a variable fail to
+	// decode. Rules come from the config file and --extract.
 }
 
 // Validate checks for obviously invalid settings.

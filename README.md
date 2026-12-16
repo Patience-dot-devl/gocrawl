@@ -8,13 +8,13 @@ over every page — checking technical SEO, redirects, broken links, `robots.txt
 `sitemap.xml` coverage, structured data, and more — then writes a JSON, CSV, or HTML report,
 or a styled audit report as HTML or PDF.
 
-> **Status:** 1.0.0-beta.4 (pre-release), actively developed. Twenty-five analyzers cover
-> technical SEO, SEA, AI-search, and CMS-specific checks; raw-HTML and headless (chromedp) rendering with
-> lab-mode Core Web Vitals; JSON/CSV/HTML reports and styled audit / PDF reports from ready-made
-> presets; crawl storage & comparison over time; an
-> MCP server; and a web app (`gocrawl serve`) with a REST API and embedded browser UI. The
-> design's whole point is that checks slot in as new analyzers without touching the engine —
-> see the [Roadmap](#roadmap) for what's next.
+> **Status:** 1.0.0-beta.4 (pre-release), actively developed. Twenty-six analyzers cover
+> technical SEO, SEA, AI-search, and CMS-specific checks, plus your own custom extraction
+> rules; raw-HTML and headless (chromedp) rendering with lab-mode Core Web Vitals;
+> JSON/CSV/HTML reports and styled audit / PDF reports from ready-made presets; crawl storage
+> & comparison over time; an MCP server; and a web app (`gocrawl serve`) with a REST API and
+> embedded browser UI. The design's whole point is that checks slot in as new analyzers
+> without touching the engine — see the [Roadmap](#roadmap) for what's next.
 
 ## Why gocrawl
 
@@ -260,7 +260,7 @@ Key crawl options:
 
 ## Analyzers
 
-Twenty-five analyzers, run in registration order:
+Twenty-six analyzers, run in registration order:
 
 | Name | What it checks |
 | --- | --- |
@@ -289,6 +289,7 @@ Twenty-five analyzers, run in registration order:
 | `consent` | **SEA / compliance** — CMP detection, Google Consent Mode v2 configuration, and the tracking cookies and beacons served *before* consent (the crawl never clicks a banner, so every visit is a pre-consent one); use `--render headless` for the full cookie jar |
 | `aeo` | **AI search** — Answer Engine Optimization: FAQ/HowTo structured data, question headings, concise answers, direct-answer lead, snippet-friendly formatting |
 | `geo` | **AI search** — Generative Engine Optimization: AI-crawler `robots.txt` policy, `/llms.txt` presence, author/date/main-content citability, JS-dependent content, quotable-data density |
+| `extract` | **Custom extraction** — your own CSS-selector and regex rules (`--extract`, `extract.rules`): values listed per URL in the report and `--extract-csv`, with optional required / forbidden checks; idle without rules |
 
 `seaurl` is a shared UTM-parsing helper used by `utm`/`landing`, not a registered analyzer.
 
@@ -334,13 +335,14 @@ checks cheap to add. See [CONTRIBUTING.md](CONTRIBUTING.md#adding-a-new-analyzer
 
 ## Roadmap
 
-Recently shipped: **`gocrawl serve`** (REST API + embedded web UI), Screaming-Frog-parity
-analyzers (`images`, `urls`, `security`, `pagination`, `hreflang`, `amp`, `duplicates`,
-`content`), **headless rendering** via chromedp with **lab-mode Core Web Vitals** in the
-`perf` analyzer, and **crawl storage & comparison** (`--save` / `gocrawl history` /
-`gocrawl compare`). Planned next: Internal Link Score, orphan-page detection, resumable
-crawls, and API integrations (Search Console, PageSpeed Insights, backlink data). See the
-full [feature roadmap](docs/roadmap.md) for status on each.
+Recently shipped: **custom extraction** (`--extract`, the `extract` analyzer), a **SQLite
+crawl database** beside each saved crawl, **report presets** with styled **audit / PDF
+reports**, a **Claude Code plugin**, **`gocrawl serve`** (REST API + embedded web UI),
+**headless rendering** via chromedp with **lab-mode Core Web Vitals** in the `perf` analyzer,
+and **crawl storage & comparison** (`--save` / `gocrawl history` / `gocrawl compare`).
+Planned next: Internal Link Score, orphan-page detection, resumable crawls, and API
+integrations (Search Console, PageSpeed Insights, backlink data). See the full
+[feature roadmap](docs/roadmap.md) for status on each.
 
 ## License
 
