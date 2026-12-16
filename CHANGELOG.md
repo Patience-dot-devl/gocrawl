@@ -18,6 +18,13 @@ All notable changes to `gocrawl` are documented here. The format is based on
   disk-backed crawl data work); the stripped binary grows by about 4 MB (19.3 MB to 23.3 MB)
   for the pure-Go SQLite driver.
 
+### Security
+
+- Build with Go 1.27.5 and `golang.org/x/net` v0.64.0, which fix the vulnerabilities govulncheck
+  reports for Go 1.27.4 and `x/net` v0.63.0 in `net/http`, `mime/multipart`, `encoding/json` and
+  IDNA processing (GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051,
+  GO-2026-7052).
+
 ## [1.0.0-beta.4] - 2026-12-09
 
 ### Added
