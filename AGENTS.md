@@ -85,7 +85,8 @@ analyzers, and hands everything to the report builder.
 | `internal/analyze/<name>` | One package per analyzer (see below). |
 | `internal/runner` | Wires engine + registry + report into `Run`; also `BuildRegistry` and `ListAnalyzers`. |
 | `internal/sitemapgen` | Turns a finished crawl into a generated `sitemap.xml` and the site-map tree the HTML report draws. Pure transform, run by the runner as an optional side output. |
-| `internal/store` | Persists crawl reports under `<root>/<host>/<timestamp>.json` and reads them back for `history`, `compare`, and `render`. |
+| `internal/store` | Persists crawl reports under `<root>/<host>/<timestamp>.json` and reads them back for `history`, `compare`, and `render`; a saved crawl's crawl database sits next to its report as `<timestamp>.db`. |
+| `internal/crawldb` | The per-crawl SQLite database (stage 2 of the disk-backed crawl data design): schema, a batched single-goroutine writer, and readers. A leaf package with its own row types; `runner.WithCrawlDB` fills it from a crawl. |
 | `internal/diff` | Compares two reports: new, resolved, and persisting issues plus summary and page-set deltas. Pure transform behind `compare`. |
 | `internal/redirectcheck` | Verifies a redirect-rule CSV export against a live site and its `sitemap.xml`; backs `check-redirects` (see `docs/redirect-check.md`). |
 | `internal/repocheck` | Test-only package: checks that docs, `AGENTS.md`, and the code agree (analyzer sections, package map, CLI commands, relative links, docs frontmatter and index). |
@@ -147,9 +148,10 @@ loads, consent, landing-page and CMS signals) and does its lookups in `Finish`. 
 per-page findings followed site-wide ones (`amp`, `pagination`, `landing`, `geo`, `shopify`,
 `wordpress`) keeps them as facts and emits everything from `Finish` in crawl order; one that
 added to a crawl-wide accumulator (`structured`) records its additions per page and replays
-them in crawl order. Stage 2 moves this data into a per-crawl database (design:
-`docs/superpowers/specs/`, streaming analysis and a
-crawl database). `runner.TestRunStreamingMatchesBatchAnalysis` checks every streaming analyzer
+them in crawl order. Stage 2 moves this data into a per-crawl SQLite database
+(`internal/crawldb`; design in `docs/superpowers/specs/`, streaming analysis and a crawl
+database, and the step-by-step plan in `docs/superpowers/plans/`). Its first step writes the
+database next to a saved crawl's report; analyzers never see it. `runner.TestRunStreamingMatchesBatchAnalysis` checks every streaming analyzer
 gives the same issues streamed, with bodies dropped, as analyzed after the crawl (and
 `TestStreamingMatchesBatchOnOneCrawl` byte for byte on one crawl); add a new one to
 `streamingAnalyzers` there and make its fixture trip it.
@@ -162,9 +164,15 @@ Registered analyzers (in order): `seo`, `redirects` (pkg `httpx`), `links`, `rob
 `robotscheck`), `sitemap`, `structured`, `perf`, `images`, `urls`, `security`, `pagination`,
 `hreflang`, `amp`, `duplicates`, `content`, `botwall` (CAPTCHA / bot-challenge detection),
 the CMS-specific `wordpress` and `shopify`, the SEA analyzers `utm` / `tracking` / `datalayer` / `landing` /
-`consent`, and the AI-search analyzers `aeo` (Answer Engine Optimization) / `geo` (Generative
-Engine Optimization). `seaurl` is a shared UTM-parsing helper and `schemaorg` a shared JSON-LD
+`consent`, the AI-search analyzers `aeo` (Answer Engine Optimization) / `geo` (Generative
+Engine Optimization), and `extract` (custom extraction: the user's own CSS / regex rules, idle
+without rules). `seaurl` is a shared UTM-parsing helper and `schemaorg` a shared JSON-LD
 parser, **not** analyzers.
+
+`extract`'s values are report data, not findings: `AnalyzePage` returns them as one carrier
+issue per page (`extract.CodeValues`), and `runner.Run` moves those into `Report.Extractions`
+with `extract.Split` straight after `Pipeline.Finish`, before the site-wide rollup and the
+summary. Only its `required` / `forbidden` assertions stay in the issue list.
 
 `consent` leans on a property of the crawl rather than on markup alone: gocrawl never clicks a
 consent banner, so every page it fetches is a pre-consent visit, and any tracking cookie or

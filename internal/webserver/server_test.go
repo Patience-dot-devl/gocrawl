@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -134,6 +135,12 @@ func TestStartCrawlPollAndExport(t *testing.T) {
 	}
 	if job["persisted"] != true {
 		t.Errorf("persisted = %v, want true (save was requested)", job["persisted"])
+	}
+	// A saved crawl keeps its crawl database next to its report, under the same ID.
+	reports, _ := filepath.Glob(filepath.Join(srv.store.Root(), "*", "*.json"))
+	dbs, _ := filepath.Glob(filepath.Join(srv.store.Root(), "*", "*.db*"))
+	if len(reports) != 1 || len(dbs) != 1 || strings.TrimSuffix(reports[0], ".json") != strings.TrimSuffix(dbs[0], ".db") {
+		t.Errorf("store holds reports %v and databases %v, want one of each with the same name", reports, dbs)
 	}
 
 	// Listing should surface the saved crawl exactly once.

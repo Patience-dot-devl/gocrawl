@@ -1,5 +1,7 @@
 package runner
 
+import "github.com/Patience-dot-devl/gocrawl/internal/crawldb"
+
 // RunOption customizes one Run call. The CLI and MCP server call Run without any; the web
 // server uses options for what only it needs (live progress, pause and resume), so Run's
 // signature stays the same for every caller.
@@ -15,6 +17,10 @@ type runSettings struct {
 	control *Control
 	// pauseOnThrottle sets crawler.Options.PauseOnThrottle.
 	pauseOnThrottle bool
+	// crawlDB, when set, receives the crawl's pages, issues and settings (WithCrawlDB), and
+	// version is the gocrawl version recorded with them.
+	crawlDB *crawldb.DB
+	version string
 }
 
 // WithProgress makes Run report progress to fn: one call per phase change, one per page the

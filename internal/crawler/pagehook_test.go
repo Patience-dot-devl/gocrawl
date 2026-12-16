@@ -37,7 +37,10 @@ func TestEnginePageHookAndDropBodies(t *testing.T) {
 	if len(r.Pages) != 6 || len(seen) != 6 || withDOM != 6 {
 		t.Fatalf("pages=%d hooked=%d hooked-with-DOM=%d, want 6 each", len(r.Pages), len(seen), withDOM)
 	}
-	for _, p := range r.Pages {
+	for i, p := range r.Pages {
+		if p.Seq != i {
+			t.Errorf("%s: Seq = %d, want its position %d", p.RequestedURL, p.Seq, i)
+		}
 		if seen[p] != 1 {
 			t.Errorf("%s hooked %d times, want once", p.RequestedURL, seen[p])
 		}

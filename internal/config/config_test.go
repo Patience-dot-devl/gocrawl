@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"testing"
 	"time"
 
@@ -176,5 +177,66 @@ func TestLoadReadsBearerTokenFromEnv(t *testing.T) {
 	}
 	if cfg.Crawl.BearerToken != "env-token" {
 		t.Errorf("Crawl.BearerToken = %q, want env-token", cfg.Crawl.BearerToken)
+	}
+}
+
+func TestParseExtractFlag(t *testing.T) {
+	cases := map[string]ExtractRule{
+		"h1=css:h1": {Name: "h1", Type: "css", Value: "text", Expr: "h1"},
+		`og=css@content:meta[property="og:image"]`: {Name: "og", Type: "css", Value: "attr", Attribute: "content", Expr: `meta[property="og:image"]`},
+		"cards=css-count:li.card":                  {Name: "cards", Type: "css", Value: "count", Expr: "li.card"},
+		"box=css-html:div.box":                     {Name: "box", Type: "css", Value: "html", Expr: "div.box"},
+		"gtm=regex:GTM-[A-Z0-9]+":                  {Name: "gtm", Type: "regex", Value: "match", Expr: "GTM-[A-Z0-9]+"},
+		"urls=regex:https?://[^\"]+":               {Name: "urls", Type: "regex", Value: "match", Expr: "https?://[^\"]+"},
+		"n=regex-count:<script":                    {Name: "n", Type: "regex", Value: "count", Expr: "<script"},
+	}
+	for in, want := range cases {
+		got, err := ParseExtractFlag(in)
+		if err != nil {
+			t.Errorf("ParseExtractFlag(%q): %v", in, err)
+			continue
+		}
+		if got.Name != want.Name || got.Type != want.Type || got.Value != want.Value || got.Attribute != want.Attribute || got.Expr != want.Expr {
+			t.Errorf("ParseExtractFlag(%q) = %+v, want %+v", in, got, want)
+		}
+	}
+	for _, bad := range []string{"h1", "=css:h1", "h1=css", "h1=css:", "h1=xpath://h1", "a=regex@x:y", "a=css@:a"} {
+		if _, err := ParseExtractFlag(bad); err == nil {
+			t.Errorf("ParseExtractFlag(%q) accepted", bad)
+		}
+	}
+}
+
+func TestLoadExtractRules(t *testing.T) {
+	path := t.TempDir() + "/gocrawl.yaml"
+	yaml := `extract:
+  rules:
+    - name: sku
+      type: regex
+      expr: '"sku":\s*"([^"]+)"'
+      group: 0
+      limit: 1
+      urls: "/products/"
+      required: true
+      severity: error
+output:
+  extract_csv: "out.csv"
+`
+	if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.Extract.Rules) != 1 {
+		t.Fatalf("rules = %+v", cfg.Extract.Rules)
+	}
+	r := cfg.Extract.Rules[0]
+	if r.Name != "sku" || r.Expr != `"sku":\s*"([^"]+)"` || r.Group == nil || *r.Group != 0 || r.Limit != 1 || r.URLs != "/products/" || !r.Required || r.Severity != "error" {
+		t.Errorf("rule = %+v", r)
+	}
+	if cfg.Output.ExtractCSV != "out.csv" {
+		t.Errorf("ExtractCSV = %q", cfg.Output.ExtractCSV)
 	}
 }

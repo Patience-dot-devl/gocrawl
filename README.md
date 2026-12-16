@@ -284,6 +284,7 @@ Twenty-five analyzers, run in registration order:
 | `consent` | **SEA / compliance** — CMP detection, Google Consent Mode v2 configuration, and the tracking cookies and beacons served *before* consent (the crawl never clicks a banner, so every visit is a pre-consent one); use `--render headless` for the full cookie jar |
 | `aeo` | **AI search** — Answer Engine Optimization: FAQ/HowTo structured data, question headings, concise answers, direct-answer lead, snippet-friendly formatting |
 | `geo` | **AI search** — Generative Engine Optimization: AI-crawler `robots.txt` policy, `/llms.txt` presence, author/date/main-content citability, JS-dependent content, quotable-data density |
+| `extract` | **Custom extraction** — your own CSS-selector and regex rules (`--extract`, `extract.rules`): values listed per URL in the report and `--extract-csv`, with optional required / forbidden checks; idle without rules |
 
 `seaurl` is a shared UTM-parsing helper used by `utm`/`tracking`, not a registered analyzer.
 

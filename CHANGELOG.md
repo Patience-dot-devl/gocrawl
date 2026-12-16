@@ -6,6 +6,25 @@ All notable changes to `gocrawl` are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- A saved crawl (`gocrawl crawl --save`, or **Save** in the web UI) also keeps a crawl
+  database: a SQLite file next to the JSON report (`<store>/<host>/<timestamp>.db`) with one
+  row per page (status, depth, timing, title, meta description, canonical, indexability, word
+  count, content hash, inbound links), its redirects and links, the report's issues and the
+  crawl's settings, without credentials. It is written while the crawl runs and can be opened
+  with any SQLite client. The JSON report is unchanged and stays the format `history`,
+  `compare` and `render` read. This is the first step of the crawl database (stage 2 of the
+  disk-backed crawl data work); the stripped binary grows by about 4 MB (19.3 MB to 23.3 MB)
+  for the pure-Go SQLite driver.
+- Custom extraction: the new `extract` analyzer runs your own CSS-selector and regex rules
+  (`extract.rules` in YAML, `--extract NAME=KIND:EXPR` on the CLI) on every 2xx HTML page. The
+  values appear per URL in a new `extractions` field of the JSON report, an Extraction tab in
+  the HTML report, and a wide CSV written with `--extract-csv` (also on `gocrawl render`). A
+  rule marked `required` or `forbidden` reports `extract-missing` / `extract-forbidden` on
+  pages where it finds nothing / something. XPath, and rules in the MCP server and web API,
+  come later.
+
 ### Changed
 
 - `shopify-flat-variant-product` is now one site-wide finding with `pages`, `examples`, the
@@ -47,6 +66,11 @@ All notable changes to `gocrawl` are documented here. The format is based on
   extension UUID, so one app's several extensions never conflict with each other.
 - A reCAPTCHA protecting a sitewide newsletter form no longer reads as a bot wall
   (`botwall-challenge`) on short pages such as policy pages.
+
+### Security
+
+- Build with Go 1.27.5 and `golang.org/x/net` v0.64.0, which fix GO-2026-7037, -7038, -7039,
+  -7049, -7051 and -7052 in `net/http`, HTTP/2, `mime/multipart` and `encoding/json`.
 
 ## [1.0.0-beta.4] - 2026-12-09
 

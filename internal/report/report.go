@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/Patience-dot-devl/gocrawl/internal/analyze"
+	"github.com/Patience-dot-devl/gocrawl/internal/analyze/extract"
 	"github.com/Patience-dot-devl/gocrawl/internal/crawler"
 	"github.com/Patience-dot-devl/gocrawl/internal/preset"
 	"github.com/Patience-dot-devl/gocrawl/internal/render"
@@ -51,6 +52,11 @@ type Report struct {
 	// It is serialized so a JSON report is a complete artifact that `gocrawl render` can turn
 	// back into HTML (including the Site map tab) without recrawling.
 	SiteMap *sitemapgen.Map `json:"site_map,omitempty"`
+	// Extractions holds the values the custom extraction rules (config extract.rules) pulled
+	// out of each page: report data rather than findings, so it is kept apart from Issues. It
+	// powers the HTML report's "Extraction" tab and --extract-csv. Nil, and omitted, when the
+	// crawl ran no rules.
+	Extractions *extract.Table `json:"extractions,omitempty"`
 }
 
 // Summary aggregates issue counts.
@@ -176,6 +182,8 @@ func (HTMLReporter) Write(w io.Writer, r *Report) error {
 		"statusClass":   statusClass,
 		"dataJSON":      dataJSON,
 		"explain":       explain,
+		"extractCells":  extractCells,
+		"ruleSummary":   ruleSummary,
 	}).ParseFS(htmlTemplateFS, "report.html.tmpl")
 	if err != nil {
 		return fmt.Errorf("parse html template: %w", err)

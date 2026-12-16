@@ -4,8 +4,6 @@ package duplicates
 
 import (
 	"context"
-	"crypto/md5"
-	"encoding/hex"
 	"net/url"
 	"sort"
 	"strings"
@@ -47,17 +45,11 @@ func (Analyzer) AnalyzePage(_ context.Context, p *crawler.Page) ([]analyze.Issue
 	if !p.IsHTML() || p.StatusCode != 200 || p.Doc == nil {
 		return nil, nil
 	}
-	doc := p.Doc
-	var f pageFacts
-	if body := strings.ToLower(strings.Join(strings.Fields(doc.Find("body").Text()), " ")); body != "" {
-		sum := md5.Sum([]byte(body))
-		f.hash = hex.EncodeToString(sum[:])
+	return nil, pageFacts{
+		hash:  analyze.ContentHash(analyze.BodyText(p)),
+		title: strings.TrimSpace(p.Doc.Find("head title").Text()),
+		desc:  analyze.MetaDescription(p),
 	}
-	f.title = strings.TrimSpace(doc.Find("head title").Text())
-	if desc, ok := doc.Find(`head meta[name="description"]`).Attr("content"); ok {
-		f.desc = strings.TrimSpace(desc)
-	}
-	return nil, f
 }
 
 // Finish groups pages by identical content, title and meta description.

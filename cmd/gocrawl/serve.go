@@ -50,7 +50,7 @@ func runServe(cmd *cobra.Command, _ []string) error {
 	// Browser profiles of login windows an earlier, killed server never cleaned up.
 	go webserver.SweepStaleLoginProfiles(os.TempDir(), webserver.StaleLoginProfileAge)
 
-	opts := []webserver.Option{webserver.WithGUISettingsPath(webserver.DefaultGUISettingsPath())}
+	opts := []webserver.Option{webserver.WithGUISettingsPath(webserver.DefaultGUISettingsPath()), webserver.WithVersion(resolveVersion())}
 	token, err := serveAuthToken(cmd, addr)
 	if err != nil {
 		return err

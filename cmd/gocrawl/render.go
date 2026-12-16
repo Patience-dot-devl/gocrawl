@@ -8,6 +8,7 @@ import (
 
 	"github.com/Patience-dot-devl/gocrawl/internal/config"
 	"github.com/Patience-dot-devl/gocrawl/internal/preset"
+	"github.com/Patience-dot-devl/gocrawl/internal/report"
 	"github.com/Patience-dot-devl/gocrawl/internal/sitemapgen"
 )
 
@@ -37,6 +38,7 @@ func newRenderCmd() *cobra.Command {
 	f.StringP("format", "f", "html", "output format: json, csv, html, audit (styled report), or pdf (styled report; needs Chrome/Chromium)")
 	f.StringP("preset", "p", "", "draw the audit/pdf report with this preset instead of the one the crawl ran under")
 	f.String("sitemap", "", "also write a standard sitemap.xml of the report's pages to this path")
+	f.String("extract-csv", "", "also write the report's custom extraction values to this path as a CSV")
 	f.String("store-dir", "", "store directory for resolving a crawl ID (default: ~/.gocrawl/crawls)")
 	return cmd
 }
@@ -67,6 +69,16 @@ func runRender(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("writing sitemap.xml: %w", err)
 		}
 		fmt.Fprintf(os.Stderr, "Sitemap written to %s\n", sitemapPath)
+	}
+
+	if extractPath, _ := f.GetString("extract-csv"); extractPath != "" {
+		if rep.Extractions == nil {
+			return fmt.Errorf("report %q has no extracted values to write (it ran no extraction rules)", args[0])
+		}
+		if err := report.WriteExtractionCSVFile(extractPath, rep.Extractions); err != nil {
+			return fmt.Errorf("writing extraction CSV: %w", err)
+		}
+		fmt.Fprintf(os.Stderr, "Extracted values written to %s\n", extractPath)
 	}
 
 	if name, _ := f.GetString("preset"); name != "" {

@@ -116,6 +116,18 @@ var explanations = map[string]Explanation{
 		Fix:    "No action needed unless the widget is unexpected. If it loads on every page only for a footer newsletter form, load the CAPTCHA script on interaction with the form, or only on the pages that need it, to cut third-party script weight. On Shopify, the reCAPTCHA spam protection for forms is in Online Store → Preferences.",
 	},
 
+	// --- extract: user-defined extraction rules ---
+	"extract-missing": {
+		What:   "A custom extraction rule marked required found nothing on this page: its CSS selector matched no element (or no element with the attribute), or its regular expression did not match the HTML.",
+		Impact: "The rule encodes something you expect on these pages — a price, an author, a tracking ID, a schema block. Its absence usually means a template regression, a page type the rule should not cover, or content that only appears after JavaScript.",
+		Fix:    "Open the page and check whether the value is really missing. If it is, fix the template. If the page should not be checked, narrow the rule's urls pattern. If the value is added by JavaScript, crawl with --render headless.",
+	},
+	"extract-forbidden": {
+		What:   "A custom extraction rule marked forbidden matched on this page. The values it found are in the issue's data.",
+		Impact: "The rule encodes something that should be gone — links to a retired URL, a staging hostname, an old tracking snippet, placeholder text. Every match is a page that still carries it.",
+		Fix:    "Remove or update the matched content in the page or its template, then re-crawl to confirm the rule no longer matches.",
+	},
+
 	// --- datalayer: GTM/gtag wiring and dataLayer event stream audit ---
 	"datalayer-not-collected": {
 		What:   "dataLayer/event checks were skipped because the crawl did not use headless rendering.",
