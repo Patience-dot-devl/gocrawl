@@ -276,7 +276,13 @@ Tests enforce the parts of the docs that drift most:
 - every registered analyzer has a `## \`<name>\`` section in `docs/analyzers.md` and is
   named in `README.md` and this file; every top-level `internal/` package is in the package
   map above; every CLI command is named in the `cmd/gocrawl` row; and every relative Markdown
-  link resolves (`internal/repocheck`).
+  link resolves, including its `#fragment`, checked against the target's headings as GitHub
+  slugs them (`internal/repocheck`);
+- a document under `docs/` whose content changed since `origin/main` has a newer `updated`
+  date (`TestDocsUpdatedBumped`; set `GOCRAWL_DOCS_BASE` to compare with another ref; it skips
+  without git history, so CI's Linux job checks out the full history);
+- no tracked text file holds something that looks like a credential (`TestNoSecrets`). Mark
+  a false positive with `repocheck:allow-secret` on its line.
 
 `docs/superpowers/` holds dated design specs and plans. They are a historical record: do not
 rewrite them to match today's code, and the link check skips them.
@@ -294,7 +300,7 @@ scope: "What each analyzer checks, with every issue code"   # the index's "What'
 topic: "reference"               # reference | spec | plan | findings (must match the folder)
 status: "current"                # current | superseded | archived
 superseded_by: []                # set exactly when status is superseded
-updated: 2026-10-12              # YYYY-MM-DD; bump it when you change the content
+updated: 2026-10-12              # YYYY-MM-DD; bump it when you change the content (a test checks)
 depends_on: ["output.md"]        # generated: links to other docs/ documents
 sources: ["../internal/runner/runner.go"]   # generated: links to anything else in the repo
 ---
