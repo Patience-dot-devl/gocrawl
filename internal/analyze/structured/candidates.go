@@ -226,25 +226,38 @@ func visibleText(s *goquery.Selection) string {
 }
 
 // cartFormSelector matches Shopify's add-to-cart form. A product card or quick-add tile posts
-// to /cart/add, so an <article> holding one is a product tile, not an article.
+// to /cart/add, so an <article> holding one is usually a product tile, not an article.
 const cartFormSelector = `form[action*="/cart/add"]`
+
+// articleHeadlineSelector matches an article's own headline. A product card titles itself with
+// a lower heading, so an <article> with a cart form and one of these is a shoppable post.
+const articleHeadlineSelector = `h1, [itemprop="headline"]`
 
 // hasArticleSignal reports whether the page has a substantial <article> with an author or
 // publish-date signal, and the article's word count.
 //
 // Many themes wrap product cards in <article>, so the first <article> on a collection or home
-// page is often a tile. An <article> holding an add-to-cart form is skipped, and the first
-// remaining one with enough words is used. The date has to sit inside that <article> (or in the
+// page is often a tile. An <article> holding an add-to-cart form is skipped unless it has a
+// headline (h1 or itemprop=headline) and enough words outside the form, which is a shoppable
+// blog post rather than a card. The first remaining one with enough words is used. The date has to sit inside that <article> (or in the
 // article:published_time / article:modified_time meta): a sitewide <time datetime> in an
 // announcement bar dates the bar, not the content.
 func hasArticleSignal(doc *goquery.Document) (int, bool) {
 	var content *goquery.Selection
 	words := 0
 	doc.Find("article").EachWithBreak(func(_ int, s *goquery.Selection) bool {
-		if s.Find(cartFormSelector).Length() > 0 {
-			return true
-		}
 		n := len(strings.Fields(s.Text()))
+		if s.Find(cartFormSelector).Length() > 0 {
+			// A shoppable post (a blog article with an add-to-cart form in it) is still an
+			// article; a product card is not. Keep it only with a headline and enough words
+			// outside the cart form.
+			if s.Find(articleHeadlineSelector).Length() == 0 {
+				return true
+			}
+			outside := s.Clone()
+			outside.Find(cartFormSelector).Remove()
+			n = len(strings.Fields(outside.Text()))
+		}
 		if n < minArticleWords {
 			return true
 		}
@@ -268,8 +281,8 @@ func hasArticleSignal(doc *goquery.Document) (int, bool) {
 //
 // A decorative hero video (<video autoplay muted loop>, Dawn's video section in background
 // mode, a Vimeo background=1 embed) earns no video rich result, so advising VideoObject for it
-// is wrong. A native <video> counts only when it shows controls or a poster and is not an
-// autoplaying muted loop.
+// is wrong. A native <video> counts when it shows controls, or when it shows a poster and
+// neither autoplays muted nor loops.
 func findVideoEmbed(doc *goquery.Document) (string, bool) {
 	src, found := "", false
 	doc.Find("video").EachWithBreak(func(_ int, v *goquery.Selection) bool {
@@ -297,10 +310,11 @@ func findVideoEmbed(doc *goquery.Document) (string, bool) {
 }
 
 // decorativeVideo reports whether a native <video> is page decoration rather than content: an
-// autoplaying muted clip, a loop without controls, or a clip with neither controls nor a poster.
+// autoplaying muted clip without controls, a loop without controls, or a clip with neither
+// controls nor a poster. A product video that autoplays muted but shows controls is content.
 func decorativeVideo(v *goquery.Selection) bool {
 	has := func(attr string) bool { _, ok := v.Attr(attr); return ok }
-	if has("autoplay") && has("muted") {
+	if has("autoplay") && has("muted") && !has("controls") {
 		return true
 	}
 	if has("loop") && !has("controls") {

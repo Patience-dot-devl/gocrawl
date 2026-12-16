@@ -504,3 +504,20 @@ func TestArticleCandidateSkipsCardForRealArticle(t *testing.T) {
 		t.Error("expected structured-article-candidate for the dated blog article")
 	}
 }
+
+// TestArticleCandidateKeepsShoppablePost: a blog post with a headline, a date and enough words
+// of its own is still an article when it embeds an add-to-cart form for a featured product.
+func TestArticleCandidateKeepsShoppablePost(t *testing.T) {
+	if _, ok := find(structured.New().Analyze(context.Background(), fixturePage(t, "shoppable-post.html")), "structured-article-candidate"); !ok {
+		t.Error("expected structured-article-candidate for a shoppable blog post")
+	}
+}
+
+// TestVideoCandidateKeepsAutoplayingVideoWithControls: a product video that autoplays muted but
+// shows controls is content a visitor can play, not decoration.
+func TestVideoCandidateKeepsAutoplayingVideoWithControls(t *testing.T) {
+	res := page(t, `<html><body><video controls autoplay muted playsinline src="https://cdn.shop.test/demo.mp4"></video></body></html>`)
+	if _, ok := find(structured.New().Analyze(context.Background(), res), "structured-video-candidate"); !ok {
+		t.Error("expected structured-video-candidate for <video controls autoplay muted>")
+	}
+}

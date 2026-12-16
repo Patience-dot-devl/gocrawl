@@ -212,8 +212,8 @@ have.
 | `structured-price-mismatch` | error | page | `offers.price` differs from the single price rendered on the page | `markup`, `page` |
 | `structured-breadcrumb-candidate` | warning | **site** | Breadcrumb-styled nav with ≥2 links, no `BreadcrumbList`; aggregated (`missing` is `{"BreadcrumbList": pages}`, `links` the largest link count seen). Was page-scoped before, so `gocrawl compare` against a report saved earlier re-keys it once | `type`, `missing`, `fields`, `pages`, `examples`, `links` |
 | `structured-product-candidate` | warning | page | Product/price microdata, or a price co-located with a cart/buy call-to-action (same `<form>`, or a bounded ancestor if none), for one or two such pairs, with no `Product`/`Offer` | `signal` |
-| `structured-article-candidate` | warning | page | The first `<article>` with 150+ words that holds no add-to-cart form (`form[action*="/cart/add"]`, a product card), with an author signal or a `<time datetime>` inside that article (or `article:published_time`/`article:modified_time` meta), and no article type | `words` |
-| `structured-video-candidate` | warning | page | A playable `<video>` (with `controls` or a `poster`, and not `autoplay muted` or a `loop` without `controls`) or a YouTube/Vimeo embed that is not a background loop (Vimeo `background=1`, or YouTube `autoplay=1` + `mute=1` + `loop=1`), no `VideoObject` | `src` (the video's `src`, its first `<source>`, `poster: <url>`, or `<video controls>`) |
+| `structured-article-candidate` | warning | page | The first `<article>` with 150+ words that is not a product card (one holding an add-to-cart form, `form[action*="/cart/add"]`, counts only with an `h1` or `itemprop=headline` and 150+ words outside the form: a shoppable post), with an author signal or a `<time datetime>` inside that article (or `article:published_time`/`article:modified_time` meta), and no article type | `words` |
+| `structured-video-candidate` | warning | page | A playable `<video>` (with `controls`, or with a `poster` and neither `autoplay muted` nor `loop`) or a YouTube/Vimeo embed that is not a background loop (Vimeo `background=1`, or YouTube `autoplay=1` + `mute=1` + `loop=1`), no `VideoObject` | `src` (the video's `src`, its first `<source>`, `poster: <url>`, or `<video controls>`) |
 | `structured-opportunity` | info | **site** | Ranks the pages that earn no rich result by the fix they share: one issue per URL section, type, and gap (`absent` from a candidate check, `ineligible` from `structured-missing-required`), top 20 by score. See [Opportunity ranking](#opportunity-ranking) | `rank`, `score`, `type`, `gap`, `section`, `pages`, `inlinks`, `type_weight`, `missing` (ineligible only), `examples` |
 
 > **Field tiers.** Each recognized type carries a *required* set (absence blocks the rich
@@ -742,10 +742,10 @@ per canonical URL, so a product's `/collections/<c>/products/<h>` copy canonical
 >
 > An app outside that list is recognized only through Shopify's app block wrapper
 > (`[id^="shopify-block-"]`, `.shopify-app-block`): a block inside one is attributed to the
-> extension whose asset (`/extensions/<uuid>/<handle>-<version>/…`) the wrapper loads. One
-> source per extension UUID, named by the handle without its version, so a bundled app with
-> several extensions, or two releases of one extension, is one source and never conflicts with
-> itself. A script outside an app block never claims a block: reviews widgets and chat apps
+> extension whose asset (`/extensions/<uuid>/<handle>-<version>/…`) the wrapper loads. A UUID
+> and a version-free handle seen together share one name (the first handle of the pair), so a
+> bundled app with several extensions under one UUID, or a second UUID that renders a handle
+> the first one did, is one source and never conflicts with itself. A script outside an app block never claims a block: reviews widgets and chat apps
 > load scripts everywhere, and letting them would hand the theme's blocks to whichever app
 > loaded last.
 

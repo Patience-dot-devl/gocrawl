@@ -29,9 +29,10 @@ All notable changes to `gocrawl` are documented here. The format is based on
 ### Fixed
 
 - `structured-video-candidate` no longer fires on decorative video (an autoplaying muted hero
-  loop, a loop without controls, a background YouTube/Vimeo embed), and names the video by its
+  clip or a loop without controls, a background YouTube/Vimeo embed), and names the video by its
   source or poster instead of the word "video".
-- `structured-article-candidate` no longer picks a product card wrapped in `<article>`, and a
+- `structured-article-candidate` no longer picks a product card wrapped in `<article>` (a
+  shoppable blog post with a headline still counts), and a
   `<time>` in a sitewide announcement bar no longer counts as the article's date.
 - `shopify-single-offer-range` was silent on Dawn and most modern themes, which emit no
   `ProductJson` script. It now also reads Dawn's variant-picker JSON and the ShopifyAnalytics

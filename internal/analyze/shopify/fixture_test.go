@@ -139,3 +139,17 @@ func TestExtensionScriptOutsideAppBlockDoesNotClaimThemeBlocks(t *testing.T) {
 		t.Errorf("scripts outside an app block must not attribute theme blocks, got %v", is.Data["sources"])
 	}
 }
+
+// TestExtensionHandleLinksUUIDs: the first UUID renders reviews then bundles; a second UUID
+// renders only bundles. The shared bundles handle ties the second UUID to the first one's name,
+// so the page has one app source and no conflict.
+func TestExtensionHandleLinksUUIDs(t *testing.T) {
+	res := store(t, "https://shop.test", map[string]string{"https://shop.test/products/a": fixture(t, "app-block-shared-handle.html")})
+	issues := run(t, res)
+	if _, ok := find(issues, "shopify-detected"); !ok {
+		t.Fatal("expected shopify-detected, otherwise this test passes vacuously")
+	}
+	if is, ok := find(issues, "shopify-schema-app-conflict"); ok {
+		t.Errorf("one app across two UUIDs must not conflict with itself, got %v", is.Data["sources"])
+	}
+}

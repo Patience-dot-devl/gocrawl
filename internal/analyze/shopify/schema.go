@@ -65,7 +65,7 @@ func scriptMarkers(s *goquery.Selection) string {
 func blockSources(doc *goquery.Document) []string {
 	var sources []string
 	current := themeSource
-	ext := extensionNames{}
+	ext := newExtensionNames()
 	doc.Find("script").Each(func(_ int, s *goquery.Selection) {
 		typ, _ := s.Attr("type")
 		marker := scriptMarkers(s)
@@ -95,8 +95,10 @@ const appBlockSelector = `[id^="shopify-block-"], .shopify-app-block`
 // /extensions/<uuid>/<handle>-<version>/assets/<file>. It captures the UUID and the handle.
 var extensionURLRe = regexp.MustCompile(`/extensions/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/([a-z0-9][a-z0-9-]*?)(?:-\d+)?/`)
 
-// extensionNames names the apps behind theme app extensions not in schemaApps, one name per
-// extension UUID: the first handle seen for that UUID, without its version suffix.
+// extensionNames names the apps behind theme app extensions not in schemaApps. A UUID and a
+// version-free handle seen together share one name: the first handle seen of the pair. Both
+// directions are kept, so an app whose first UUID renders reviews and then bundles, and whose
+// second UUID renders only bundles, is still one name rather than two.
 //
 // This is the exit condition the earlier rejection of a generic fallback set. A bundled app
 // (Vitals) registers several extensions, and keying on each one's handle would make the app
@@ -106,7 +108,14 @@ var extensionURLRe = regexp.MustCompile(`/extensions/([0-9a-f]{8}(?:-[0-9a-f]{4}
 // follows an extension's script: apps that write no structured data (reviews widgets, chat)
 // load scripts all over the page, and treating them like the schema apps in schemaApps would
 // hand the theme's own blocks to whichever app happened to load just before.
-type extensionNames map[string]string
+type extensionNames struct {
+	byUUID, byHandle map[string]string
+}
+
+// newExtensionNames returns an empty naming table.
+func newExtensionNames() extensionNames {
+	return extensionNames{byUUID: make(map[string]string), byHandle: make(map[string]string)}
+}
 
 // source returns the app owning the extension whose app block wraps the ld+json script s, or
 // "" when s is not inside an app block or the block names no extension asset.
@@ -127,11 +136,18 @@ func (e extensionNames) source(s *goquery.Selection) string {
 	if app := appFor(handle); app != "" {
 		return app
 	}
-	if name, ok := e[uuid]; ok {
-		return name
+	name, ok := e.byUUID[uuid]
+	if !ok {
+		name, ok = e.byHandle[handle]
 	}
-	e[uuid] = handle
-	return handle
+	if !ok {
+		name = handle
+	}
+	e.byUUID[uuid] = name
+	if _, seen := e.byHandle[handle]; !seen {
+		e.byHandle[handle] = name
+	}
+	return name
 }
 
 // pageApps returns every schema app whose script appears on the page.

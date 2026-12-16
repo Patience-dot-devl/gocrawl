@@ -1069,14 +1069,14 @@ var explanations = map[string]Explanation{
 		Fix:    "Add one Product JSON-LD block to the template that renders this page, with name, image, and an Offer carrying price, priceCurrency and availability taken from the same data as the visible price. On Shopify, the product template (sections/main-product.liquid in Dawn-based themes) can print {{ product | structured_data }} for a basic block; the signal in the finding shows which price was detected. If an SEO app is meant to add it, check that the app is enabled for this template.",
 	},
 	"structured-article-candidate": {
-		What:   "The page reads like an article (an <article> of at least 150 words with an author, or a publish date inside the article) but has no Article/NewsArticle/BlogPosting structured data. An <article> holding an add-to-cart form is a product card and is skipped.",
+		What:   "The page reads like an article (an <article> of at least 150 words with an author, or a publish date inside the article) but has no Article/NewsArticle/BlogPosting structured data. An <article> holding an add-to-cart form is a product card and is skipped, unless it has an h1 or itemprop=headline and 150+ words outside the form (a shoppable post).",
 		Impact: "You miss eligibility for article rich results and give search/AI engines fewer explicit signals about authorship and publish date.",
 		Fix:    "Add a BlogPosting (or Article/NewsArticle) JSON-LD block to the article template with headline, image, datePublished, dateModified and author.name, filled from the same fields the page displays. On Shopify, that is the article template (sections/main-article.liquid in Dawn-based themes), using article.title, article.image, article.published_at and article.author; {{ article | structured_data }} prints a basic block.",
 	},
 	"structured-video-candidate": {
-		What:   "The page has a video a visitor can play (a native <video> with controls or a poster, or a YouTube/Vimeo iframe) but no VideoObject structured data. Decorative video is skipped: an autoplaying muted clip, a loop without controls, and background embeds (Vimeo background=1, autoplaying muted looping YouTube). The finding names the video's source.",
+		What:   "The page has a video a visitor can play (a native <video> with controls or a poster, or a YouTube/Vimeo iframe) but no VideoObject structured data. Decorative video is skipped: an autoplaying muted clip or a loop, either without controls, and background embeds (Vimeo background=1, autoplaying muted looping YouTube). The finding names the video's source.",
 		Impact: "You miss eligibility for video rich results and video search surfaces.",
-		Fix:    "Add a VideoObject JSON-LD block next to the video named in the finding, with name, description, thumbnailUrl and uploadDate (all four are required), plus contentUrl for a self-hosted file or embedUrl for an embed. If the video is decoration that only looks playable, add autoplay muted to it, or ignore the finding.",
+		Fix:    "Add a VideoObject JSON-LD block next to the video named in the finding, in the template or section that renders it (on Shopify, the video section, e.g. sections/video.liquid in Dawn-based themes, or the product media snippet for a product video), with name, description, thumbnailUrl and uploadDate (all four are required), plus contentUrl for a self-hosted file or embedUrl for an embed. If the video is decoration that only looks playable, add autoplay muted to it, or ignore the finding.",
 	},
 	"structured-invalid-jsonld": {
 		What:   "A JSON-LD block is not valid JSON.",
