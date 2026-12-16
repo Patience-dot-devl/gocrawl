@@ -24,10 +24,10 @@ func TestFlatVariantRollsUpPerSite(t *testing.T) {
 	nested := flat[:len("<!doctype html>\n<html><head>")] +
 		`<link rel="canonical" href="https://shop.test/products/a">` + flat[len("<!doctype html>\n<html><head>"):]
 	res := store(t, "https://shop.test", map[string]string{
-		"https://shop.test/":                          shopifyHome,
-		"https://shop.test/products/a":                flat,
-		"https://shop.test/products/b":                flat,
-		"https://shop.test/products/c":                flat,
+		"https://shop.test/":                         shopifyHome,
+		"https://shop.test/products/a":               flat,
+		"https://shop.test/products/b":               flat,
+		"https://shop.test/products/c":               flat,
 		"https://shop.test/collections/x/products/a": nested,
 	})
 	got := findAll(run(t, res), "shopify-flat-variant-product")
