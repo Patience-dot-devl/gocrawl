@@ -5,7 +5,7 @@ scope: "Every option, flag, env var, and default; config layering; analyzer sele
 topic: "reference"
 status: "current"
 superseded_by: []
-updated: 2026-12-09
+updated: 2026-12-16
 depends_on: ["output.md", "presets.md", "analyzers.md", "web.md", "storage.md", "mcp.md"]
 sources: ["../internal/config/config.go", "../internal/crawler/types.go", "../internal/analyze/analyze.go", "../configs/example.yaml"]
 ---
@@ -74,7 +74,7 @@ default** (the value used when you set nothing).
 | `output.per_page_info` | `--per-page-info` | bool | `false` | List every `info` finding on its page. By default an `info` finding that repeats identically across most of a host's pages is reported once for the host; see [Site-wide findings](output.md#site-wide-findings). |
 | `analyzers.enabled` | `--analyzers` | list | *(empty)* | Allow-list of analyzers (see below). |
 | `analyzers.disabled` | — | list | *(empty)* | Deny-list of analyzers (see below). |
-| `analyzers.specialized` | `--specialized` | bool | `false` | Enable the opt-in specialized checks: AI-search heuristics and WordPress security probes (see below). |
+| `analyzers.specialized` | `--specialized` | bool | `false` | Enable the opt-in specialized checks: AI-search heuristics, WordPress security probes, and the Shopify `/products.json` probe (see below). |
 | `analyzers.security_audit` | `--security-audit` | bool | `false` | Enable the opt-in security audit: TLS/certificate, cookie, and response-header checks (see below). |
 | `analyzers.check_external` | `--check-external` | bool | `false` | Check outbound links and the images, scripts and stylesheets pages load. Sends requests to other sites. See [Outbound links and page resources](analyzers.md#outbound-links-and-page-resources-opt-in). |
 | `analyzers.ignore_external_tagging` | `--ignore-external-tagging` | bool | `true` | Suppress the `utm` analyzer's tagging-quality warnings for links leaving the domain (see below). |
@@ -113,6 +113,26 @@ a URL must match at least one include pattern to be crawled.
 > gocrawl crawl https://example.com --include '/blog'                           # ❌ 0 pages: seed rejected
 > gocrawl crawl https://example.com/blog/ --include '/blog/'                    # ❌ 0 pages: trailing slash
 > ```
+
+#### Reaching product pages on a large store
+
+A crawl is breadth-first, so a small `--max-pages` spends its whole budget near the seed. On a
+large Shopify store the homepage links to thousands of collection, filter and content URLs at
+depth 1, and a crawl of a few dozen pages never reaches `/products/`: two test runs totalling
+55 pages fetched no product page at all. The product checks of the `shopify` and `structured`
+analyzers then have nothing to look at. Point the crawl at the products:
+
+```sh
+# The products the store's sitemap lists (list mode: the seed itself is not crawled)
+gocrawl crawl https://shop.example --from-sitemap --include '/products/' --max-pages 100
+
+# Or walk the catalogue: seed the all-products collection and stay inside it
+gocrawl crawl https://shop.example/collections/all --include '/collections/all|/products/' --max-pages 100
+```
+
+In the second form the seed matches `/collections/all`, so it is not rejected, and its
+`?page=N` pages match too. Products are also reached as `/collections/all/products/<handle>`;
+with a canonical to `/products/<handle>`, the site-wide counts count each product once.
 
 The example config excludes common asset types:
 
@@ -625,8 +645,8 @@ analyzers:
   enabled: []
   disabled: []
   # Turn on the opt-in specialized checks (off by default): the lower-confidence AI-search
-  # heuristics (aeo-no-answer-lead, geo-low-quotable-density) and the WordPress
-  # security-endpoint probes.
+  # heuristics (aeo-no-answer-lead, geo-low-quotable-density), the WordPress
+  # security-endpoint probes, and the Shopify /products.json probe.
   specialized: false
   # Turn on the opt-in security audit (off by default): TLS protocol and certificate checks,
   # Set-Cookie attribute hygiene, and response-header policy. Passive — it reads the crawl's

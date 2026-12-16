@@ -6,6 +6,47 @@ All notable changes to `gocrawl` are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- `shopify-flat-variant-product` is now one site-wide finding with `pages`, `examples`, the
+  largest `variants` count and the sorted `sources`, counted once per canonical product.
+  Shopify's own `| structured_data` filter makes it true of every product page, so it used to
+  repeat once per product. `gocrawl compare` against an earlier report re-keys it once.
+- `botwall-captcha-widget` is now one site-wide finding with `pages` and `examples`, instead of
+  one per page for a sitewide newsletter or contact form.
+- A stub `ItemList` (no `itemListElement`) is reported once for the site under
+  `structured-missing-required`, instead of on every collection page.
+- `structured-unresolved-id` resolves `@id` references across the whole crawl: an
+  `Organization` declared on the homepage and referenced from other pages is no longer reported
+  on each of them.
+- Rewrote the explanations of `structured-missing-required`, `structured-missing-merchant`,
+  `shopify-flat-variant-product`, `structured-none` and the four `structured-*-candidate` codes
+  so each says what to change and, on Shopify, where.
+- `docs/configuration.md` explains how to reach product pages on a large store with
+  `--from-sitemap --include '/products/'` or a `/collections/all` seed, and the specialized
+  checks' description and the example config now name the Shopify `/products.json` probe.
+
+### Fixed
+
+- `structured-video-candidate` no longer fires on decorative video (an autoplaying muted hero
+  loop, a loop without controls, a background YouTube/Vimeo embed), and names the video by its
+  source or poster instead of the word "video".
+- `structured-article-candidate` no longer picks a product card wrapped in `<article>`, and a
+  `<time>` in a sitewide announcement bar no longer counts as the article's date.
+- `shopify-single-offer-range` was silent on Dawn and most modern themes, which emit no
+  `ProductJson` script. It now also reads Dawn's variant-picker JSON and the ShopifyAnalytics
+  product data Shopify adds to every storefront, and names the source in `price_source`.
+- `shopify-schema-client-injected` no longer fires on `/pages/*` and policy pages; it checks
+  product, collection and article pages, the ones SEO apps write schema for.
+- `shopify-indexable-facet` now also flags a sorted or filtered collection canonicalised to a
+  different collection or to a URL that keeps a facet parameter, and gives
+  `canonical_should_be`.
+- `shopify-schema-app-conflict` now sees SEO apps outside its built-in list when their JSON-LD
+  sits in a Shopify app block. Such an app is named by its extension handle, one source per
+  extension UUID, so one app's several extensions never conflict with each other.
+- A reCAPTCHA protecting a sitewide newsletter form no longer reads as a bot wall
+  (`botwall-challenge`) on short pages such as policy pages.
+
 ## [1.0.0-beta.4] - 2026-12-09
 
 ### Added
