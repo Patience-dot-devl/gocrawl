@@ -280,13 +280,15 @@ Ranked by commercial value to a store.
   `autoplay muted` or a `loop` without `controls`; Vimeo `background=1` and autoplaying muted
   looping YouTube embeds are skipped too. The evidence is the `src`, first `<source>`, or
   `poster: <url>`, never the bare word. Fixtures: `structured/testdata/candidates/hero-video.html`,
-  `content-video.html`.
+  `content-video.html`. Review follow-up `8b0d517`: `<video controls autoplay muted>` counts.
 - ✅ **`structured-article-candidate`** can pick a product card — many themes wrap them in
   `<article>`, and a sitewide `<time datetime>` in an announcement bar satisfies the date signal.
   Requiring the `<article>` not to contain a `/cart/add` form would close most of it.
   *Fixed in `0f13040`:* an `<article>` holding a `/cart/add` form is skipped, the first remaining
   one with 150+ words is used, and the `<time>` must sit inside it (the `article:*_time` meta
-  still counts). Fixtures: `product-cards.html`, `blog-article.html`.
+  still counts). Fixtures: `product-cards.html`, `blog-article.html`. Review follow-up
+  `8b0d517`: an article with a cart form still counts with an `h1`/`itemprop=headline` and 150+
+  words outside the form (a shoppable post, fixture `shoppable-post.html`).
 - ✅ **`shopify-flat-variant-product`** is *true* on most stores (Shopify's own `| structured_data`
   filter emits a flat `Product`), which means ~300 identical per-page warnings on a 300-product
   crawl. It is a template fact — roll it up like `shopify-template-schema-gap`.
@@ -338,14 +340,14 @@ points at `data.missing` and `data.path` and lists the required fields per type;
 the return policy and the Google & YouTube channel; `shopify-flat-variant-product` names
 `sections/main-product.liquid` and the `| structured_data` filter and gives the ProductGroup
 loop; `structured-none` names the block per page type; the four candidate Fixes name the
-template and the fields to fill from it.
+template and the fields to fill from it (the video one only since `8b0d517`).
 
 ---
 
 ## P9 — Smaller items
 
 - ✅ **CLI help text is stale.** FIXED in `fdf8023`. Also found `crawlrequest.go` — the schema MCP clients and the web API read — had been omitting the WordPress probes entirely, not just the Shopify one.
-- **(remaining items below are open)**
+- *As of 2026-12-16 every item below is fixed except the 429 note, which stays open.*
 - **Original note:** `cmd/gocrawl/crawl.go`'s `--specialized` flag still reads "AEO
   answer-lead, GEO quotable-density, WordPress security probes" and does not mention the Shopify
   `/products.json` probe. Same omission in `interactive.go` and `crawlrequest.go`. A user running
@@ -370,14 +372,18 @@ template and the fields to fill from it.
   app block still never claims a block, which keeps the original concern (a reviews widget's
   script taking over the theme's blocks) closed. Fixtures: `app-block-conflict.html` (reported),
   `app-block-same-app.html` (one UUID, two handles, plus a second UUID with the same handle:
-  silent, mutation-checked), `extension-script-outside-block.html` (silent).
+  silent, mutation-checked), `extension-script-outside-block.html` (silent). Review follow-up
+  `8b0d517`: names are shared by UUID and by handle in both directions, so a second UUID that
+  renders a handle the first one did joins its name (`app-block-shared-handle.html`).
 - **`structured-unresolved-id` uses page-scoped `@id` resolution.** A store declaring
   `Organization` once on its homepage and referencing it elsewhere would warn per page. Live
   evidence: 0 fires on real product and collection pages, so it ships. If it ever storms, the fix
   is a site-wide `@id` index built in `Analyze` before the per-page pass.
   ✅ *Fixed in `fd1c823`:* the analyzer streams, so each page records the `@id`s it declares and
   the references it leaves dangling, and `Finish` reports only those no crawled page declares.
-  Fixtures: `structured/testdata/integrity/`.
+  Fixtures: `structured/testdata/integrity/`. Review follow-up `911b3e8`: ids are resolved
+  against each page's URL first, so a relative `#organization` on one page no longer hides a
+  dangling `#organization` on another.
 - **Crawling large Shopify stores needs `--include`.** A breadth-first crawl with a small
   `--max-pages` never descends to `/products/` — a homepage fans out to thousands of depth-1 URLs.
   Two runs totalling 55 pages never reached a product page. Use `--include '/products/'`.
