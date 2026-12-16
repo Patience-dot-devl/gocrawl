@@ -256,3 +256,48 @@ func pageCountVerb(pages int) string {
 	}
 	return "pages have"
 }
+
+// flatVariantIssue reports, once for the site, the product pages whose markup describes one
+// item while the page sells several variants. Shopify's own | structured_data filter emits a
+// flat Product, so on most stores this is true of every product page: one finding with a page
+// count says it once instead of once per product. Pages are counted once per canonical URL,
+// like the template gaps. variants is the largest variant count seen on a counted page, and
+// sources the distinct places the counts came from ("dom", "offers", "dom+offers"), sorted.
+func flatVariantIssue(result *crawler.Result, facts analyze.Facts, base string) []analyze.Issue {
+	seen := make(map[string]bool)
+	sources := make(map[string]bool)
+	pages, most := 0, 0
+	var examples []string
+	for _, p := range result.Pages {
+		f, ok := facts[p].(*pageFacts)
+		if !ok || f.flat == nil {
+			continue
+		}
+		ck := analyze.URLKey(f.canonical)
+		if seen[ck] {
+			continue
+		}
+		seen[ck] = true
+		pages++
+		if len(examples) < maxExamples {
+			examples = append(examples, f.canonical)
+		}
+		most = max(most, f.flat.variants)
+		sources[f.flat.source] = true
+	}
+	if pages == 0 {
+		return nil
+	}
+	return []analyze.Issue{{
+		Analyzer: "shopify", URL: base, Severity: analyze.Warning,
+		Code: "shopify-flat-variant-product",
+		Message: fmt.Sprintf("%d product %s Product markup that describes one item while the page sells several variants",
+			pages, pageCountVerb(pages)),
+		Data: map[string]any{
+			"pages":    pages,
+			"examples": examples,
+			"variants": most,
+			"sources":  sortedKeys(sources),
+		},
+	}}
+}

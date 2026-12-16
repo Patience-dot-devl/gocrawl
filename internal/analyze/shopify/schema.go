@@ -1,6 +1,7 @@
 package shopify
 
 import (
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"net/url"
 	"sort"
@@ -130,8 +131,10 @@ func schemaIssues(p *crawler.Page, g schemaorg.Graph, tmpl Template) []analyze.I
 
 	// A store that pays for an SEO app and shows no JSON-LD in the raw HTML is almost
 	// certainly having it injected client-side, which a raw crawl cannot see. Say so rather
-	// than reporting the page as bare.
-	if len(g.Nodes) == 0 && tmpl != TemplateUtility && tmpl != TemplateUnknown {
+	// than reporting the page as bare. Only the templates an SEO app writes schema for count:
+	// apps load sitewide, so on /pages/* and policy pages an app script with no JSON-LD says
+	// nothing about where the app's markup went.
+	if len(g.Nodes) == 0 && injectedTemplates[tmpl] {
 		if apps := pageApps(p.Doc); len(apps) > 0 {
 			issues = append(issues, analyze.Issue{
 				Analyzer: "shopify", URL: p.FinalURL, Severity: analyze.Info,
@@ -144,18 +147,37 @@ func schemaIssues(p *crawler.Page, g schemaorg.Graph, tmpl Template) []analyze.I
 	return issues
 }
 
+// injectedTemplates are the templates shopify-schema-client-injected checks: the ones SEO apps
+// emit structured data for (Product, CollectionPage/ItemList, BlogPosting).
+var injectedTemplates = map[Template]bool{
+	TemplateProduct: true, TemplateCollection: true, TemplateArticle: true,
+}
+
+// flatVariant records a product page whose markup describes one item while the page sells
+// several variants. It is a property of the product template, so Finish rolls the pages up
+// into one site-wide finding (see flatVariantIssue).
+type flatVariant struct {
+	variants int
+	source   string
+}
+
 // variantIssues reports product pages whose markup describes fewer things than the page sells.
 // Shopify's own variant machinery is visible in the DOM, so the gap between what the page
 // offers and what the markup says is directly measurable.
-func variantIssues(p *crawler.Page, g schemaorg.Graph, tmpl Template) []analyze.Issue {
+//
+// The flattened-variant finding is returned as a flatVariant rather than an issue: Shopify's
+// own | structured_data filter emits a flat Product, so it is true of every product page of
+// most stores, and Finish reports it once for the site.
+func variantIssues(p *crawler.Page, g schemaorg.Graph, tmpl Template) ([]analyze.Issue, *flatVariant) {
 	if tmpl != TemplateProduct {
-		return nil
+		return nil, nil
 	}
 	variants, source := pageVariants(p.Doc, g)
 	if variants < 2 {
-		return nil
+		return nil, nil
 	}
 	var issues []analyze.Issue
+	var flat *flatVariant
 
 	products := g.OfType("Product")
 	modelled := g.HasType("ProductGroup")
@@ -165,17 +187,12 @@ func variantIssues(p *crawler.Page, g schemaorg.Graph, tmpl Template) []analyze.
 		}
 	}
 	if len(products) > 0 && !modelled {
-		issues = append(issues, analyze.Issue{
-			Analyzer: "shopify", URL: p.FinalURL, Severity: analyze.Warning,
-			Code:    "shopify-flat-variant-product",
-			Message: "Product markup describes one item but the page sells several variants",
-			Data:    map[string]any{"variants": variants, "source": source},
-		})
+		flat = &flatVariant{variants: variants, source: source}
 	}
 
 	// A single Offer states one price. When the variants do not share a price, that price is
 	// wrong for most of them, and an AggregateOffer with a low/high range is the honest shape.
-	prices := variantPrices(p.Doc)
+	prices, priceSource := variantPrices(p.Doc)
 	if len(prices) > 1 && !g.HasType("AggregateOffer") {
 		singleOffer := false
 		for _, n := range products {
@@ -188,11 +205,11 @@ func variantIssues(p *crawler.Page, g schemaorg.Graph, tmpl Template) []analyze.
 				Analyzer: "shopify", URL: p.FinalURL, Severity: analyze.Info,
 				Code:    "shopify-single-offer-range",
 				Message: "Variants are priced differently but the markup states a single Offer price",
-				Data:    map[string]any{"prices": len(prices), "variants": variants},
+				Data:    map[string]any{"prices": len(prices), "variants": variants, "price_source": priceSource},
 			})
 		}
 	}
-	return issues
+	return issues, flat
 }
 
 // variantSelectors are the DOM shapes Shopify themes use to let a shopper pick a variant.
@@ -290,10 +307,51 @@ func pageVariants(doc *goquery.Document, g schemaorg.Graph) (int, string) {
 	}
 }
 
-// variantPrices returns the distinct variant prices from the product JSON Shopify themes
-// embed for their own JavaScript. The units do not matter — themes emit cents here and
-// decimals elsewhere — because only the count of distinct values is used.
-func variantPrices(doc *goquery.Document) []float64 {
+// variantPrices returns the distinct variant prices the page embeds for its own JavaScript, and
+// which source supplied them. The units do not matter — themes emit cents in one place and
+// decimals in another — because only the count of distinct values is used.
+//
+// Three sources are read, first match wins:
+//   - "product-json": a <script type="application/json"> whose id starts with ProductJson or
+//     contains product-json, an object with a variants array (Debut-era themes);
+//   - "variant-picker": the JSON array of variants inside Dawn's <variant-radios> or
+//     <variant-selects> element (Dawn and the themes built on it);
+//   - "analytics": the var meta = {"product":{"variants":[...]}} object Shopify itself injects
+//     into every storefront's head for ShopifyAnalytics, whatever the theme.
+//
+// The first two are theme choices; the third is the platform's, so the check works on modern
+// themes that emit neither of the others.
+func variantPrices(doc *goquery.Document) ([]float64, string) {
+	if raw := productJSON(doc); raw != "" {
+		var payload struct {
+			Variants []variantPrice `json:"variants"`
+		}
+		if jsonv2.Unmarshal([]byte(raw), &payload, jsonopts.Crawled) == nil {
+			if out := distinctPrices(payload.Variants); len(out) > 0 {
+				return out, "product-json"
+			}
+		}
+	}
+	var picker []float64
+	doc.Find(`variant-radios script[type="application/json"], variant-selects script[type="application/json"]`).EachWithBreak(func(_ int, s *goquery.Selection) bool {
+		var variants []variantPrice
+		if jsonv2.Unmarshal([]byte(s.Text()), &variants, jsonopts.Crawled) != nil {
+			return true
+		}
+		picker = distinctPrices(variants)
+		return len(picker) == 0
+	})
+	if len(picker) > 0 {
+		return picker, "variant-picker"
+	}
+	if out := analyticsPrices(doc); len(out) > 0 {
+		return out, "analytics"
+	}
+	return nil, ""
+}
+
+// productJSON returns the text of the Debut-era product JSON script, or "".
+func productJSON(doc *goquery.Document) string {
 	var raw string
 	doc.Find(`script[type="application/json"]`).EachWithBreak(func(_ int, s *goquery.Selection) bool {
 		id, _ := s.Attr("id")
@@ -303,20 +361,52 @@ func variantPrices(doc *goquery.Document) []float64 {
 		raw = s.Text()
 		return false
 	})
-	if raw == "" {
-		return nil
-	}
-	var payload struct {
-		Variants []struct {
-			Price any `json:"price"`
-		} `json:"variants"`
-	}
-	if err := jsonv2.Unmarshal([]byte(raw), &payload, jsonopts.Crawled); err != nil {
-		return nil
-	}
+	return raw
+}
+
+// analyticsMetaMarker starts the object Shopify's storefront analytics bootstrap assigns.
+const analyticsMetaMarker = "var meta = "
+
+// analyticsPrices reads the variant prices out of the ShopifyAnalytics meta object. The object
+// is followed by more script, so it is read as one JSON value from the marker on and the rest
+// of the script is ignored.
+func analyticsPrices(doc *goquery.Document) []float64 {
+	var out []float64
+	doc.Find("script").EachWithBreak(func(_ int, s *goquery.Selection) bool {
+		text := s.Text()
+		i := strings.Index(text, analyticsMetaMarker)
+		if i < 0 {
+			return true
+		}
+		val, err := jsontext.NewDecoder(strings.NewReader(text[i+len(analyticsMetaMarker):])).ReadValue()
+		if err != nil {
+			return true
+		}
+		var meta struct {
+			Product struct {
+				Variants []variantPrice `json:"variants"`
+			} `json:"product"`
+		}
+		if jsonv2.Unmarshal(val, &meta, jsonopts.Crawled) != nil {
+			return true
+		}
+		out = distinctPrices(meta.Product.Variants)
+		return false
+	})
+	return out
+}
+
+// variantPrice is the one field every variant source shares.
+type variantPrice struct {
+	Price any `json:"price"`
+}
+
+// distinctPrices returns the distinct parseable prices of a variant list, in first-seen order.
+// A price may be a JSON number or a numeric string; anything else is skipped.
+func distinctPrices(variants []variantPrice) []float64 {
 	seen := make(map[float64]bool)
 	var out []float64
-	for _, v := range payload.Variants {
+	for _, v := range variants {
 		var price float64
 		switch t := v.Price.(type) {
 		case float64:
