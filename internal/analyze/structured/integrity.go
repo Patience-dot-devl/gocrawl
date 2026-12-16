@@ -25,13 +25,15 @@ var conflictFields = []string{"name", "sku", "offers.price", "offers.priceCurren
 
 // integrityIssues reports structured data that contradicts itself: the same page-level type
 // declared by two sources, duplicate declarations that disagree on a key value, and @id
-// references pointing at nodes that are not on the page. Blank URL values are theme settings left
-// unfilled, repeated on every page, so they feed roll and surface as one site-wide finding.
-func integrityIssues(p *crawler.Page, g schemaorg.Graph, roll *rollRecorder) []analyze.Issue {
-	emptyURLs(p, g, roll)
+// references pointing at nodes that are declared nowhere in the crawl. Blank URL values are
+// theme settings left unfilled, repeated on every page, so they feed the rollup and surface as
+// one site-wide finding. A reference the page does not resolve is kept in rec.dangling, because
+// whether another page declares it is known only after the crawl (see unresolvedSiteWide).
+func integrityIssues(p *crawler.Page, g schemaorg.Graph, rec *pageRecord) []analyze.Issue {
+	emptyURLs(p, g, &rec.roll)
+	rec.dangling = unresolvedIDIssues(p, g)
 	var issues []analyze.Issue
 	issues = append(issues, duplicateIssues(p, g)...)
-	issues = append(issues, unresolvedIDIssues(p, g)...)
 	issues = append(issues, valueIssues(p, g)...)
 	return issues
 }
@@ -116,7 +118,8 @@ type idRef struct {
 
 // unresolvedIDIssues flags {"@id": ...} stubs whose target is not declared anywhere on the
 // page. A dangling reference silently drops whatever the property was meant to convey — a
-// publisher, a brand, a parent product.
+// publisher, a brand, a parent product. The findings are candidates: unresolvedSiteWide keeps
+// only those whose @id no crawled page declares.
 func unresolvedIDIssues(p *crawler.Page, g schemaorg.Graph) []analyze.Issue {
 	seen := make(map[string]bool)
 	var issues []analyze.Issue
@@ -147,12 +150,52 @@ func unresolvedIDIssues(p *crawler.Page, g schemaorg.Graph) []analyze.Issue {
 			issues = append(issues, analyze.Issue{
 				Analyzer: "structured", URL: p.FinalURL, Severity: analyze.Warning,
 				Code:    "structured-unresolved-id",
-				Message: "A JSON-LD @id reference points at a node that is not on the page",
+				Message: "A JSON-LD @id reference points at a node that no crawled page declares",
 				Data:    map[string]any{"id": ref.id, "property": ref.key, "type": firstType(n)},
 			})
 		}
 	}
 	return issues
+}
+
+// declaredIDs returns the @id values the page's nodes declare, in node order.
+func declaredIDs(g schemaorg.Graph) []string {
+	var out []string
+	for _, n := range g.Nodes {
+		if n.ID != "" {
+			out = append(out, n.ID)
+		}
+	}
+	return out
+}
+
+// unresolvedSiteWide returns, in crawl order, each page's dangling @id references that no
+// crawled page declares. A store that declares its Organization once, on the homepage, and
+// references it by @id from every other page is not dangling on each of them: the target
+// exists on the site, and a crawl that reported it per page would repeat one non-problem on
+// every page.
+func unresolvedSiteWide(result *crawler.Result, facts analyze.Facts) []analyze.Issue {
+	declared := make(map[string]bool)
+	for _, p := range result.Pages {
+		if rec, ok := facts[p].(*pageRecord); ok {
+			for _, id := range rec.ids {
+				declared[id] = true
+			}
+		}
+	}
+	var out []analyze.Issue
+	for _, p := range result.Pages {
+		rec, ok := facts[p].(*pageRecord)
+		if !ok {
+			continue
+		}
+		for _, is := range rec.dangling {
+			if id, _ := is.Data["id"].(string); !declared[id] {
+				out = append(out, is)
+			}
+		}
+	}
+	return out
 }
 
 // referencedIDs returns the @id values of any bare reference stubs in v. A stub is an object
