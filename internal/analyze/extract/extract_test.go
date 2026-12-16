@@ -291,6 +291,8 @@ func TestCompileErrors(t *testing.T) {
 		"cannot both be set":          {{Name: "a", Type: "css", Expr: "a", Required: true, Forbidden: true}},
 		`unknown severity "critical"`: {{Name: "a", Type: "css", Expr: "a", Severity: "critical"}},
 		"used twice":                  {ok, ok},
+		"is reserved":                 {{Name: "URL", Type: "css", Expr: "a"}},
+		"reserved for a column":       {{Name: "truncated", Type: "css", Expr: "a"}},
 		"at most 100":                 make([]config.ExtractRule, extract.MaxRules+1),
 	}
 	for want, specs := range cases {
@@ -301,5 +303,38 @@ func TestCompileErrors(t *testing.T) {
 	}
 	if _, err := extract.Compile([]config.ExtractRule{ok, {Name: "b", Type: "regex", Expr: "x"}}); err != nil {
 		t.Errorf("valid rules: %v", err)
+	}
+}
+
+func TestRegexCountIsCapped(t *testing.T) {
+	body := []byte("<html><body>" + strings.Repeat("x", extract.MaxCount*2) + "</body></html>")
+	p := htmlPage(t, aboutURL, body)
+	rules := compile(t, config.ExtractRule{Name: "any", Type: "regex", Expr: ".", Value: "count", Required: true})
+	findings, pages := run(t, rules, p)
+	if got := pages[0].Values["any"]; !reflect.DeepEqual(got, []string{"10000+"}) {
+		t.Errorf("count = %v, want [10000+]", got)
+	}
+	if !pages[0].Truncated || len(findings) != 0 {
+		t.Errorf("truncated = %v, findings = %v; want truncated and no extract-missing", pages[0].Truncated, findings)
+	}
+}
+
+// A match whose capture group took no part gives no value: it does not use up the limit, does
+// not count as found for required, and does not mark the row truncated.
+func TestRegexOptionalGroup(t *testing.T) {
+	p := htmlPage(t, aboutURL, []byte(`<html><body>id= id= id= id=7 id=</body></html>`))
+	rules := compile(t,
+		config.ExtractRule{Name: "id", Type: "regex", Expr: `id=(\d)?`, Limit: 1},
+		config.ExtractRule{Name: "none", Type: "regex", Expr: `id=(z)?`, Required: true},
+	)
+	findings, pages := run(t, rules, p)
+	if got := pages[0].Values["id"]; !reflect.DeepEqual(got, []string{"7"}) {
+		t.Errorf("id = %v, want [7]", got)
+	}
+	if pages[0].Truncated {
+		t.Error("truncated, but only one match had a value")
+	}
+	if len(findings) != 1 || findings[0].Data["rule"] != "none" || findings[0].Code != "extract-missing" {
+		t.Errorf("findings = %v, want extract-missing for none", findings)
 	}
 }

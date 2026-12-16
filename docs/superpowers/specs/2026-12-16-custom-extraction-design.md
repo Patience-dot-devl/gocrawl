@@ -132,10 +132,14 @@ page's body and DOM are still in memory, so it never keeps bodies alive after th
 | Rules per crawl | 100 | The run fails before crawling |
 | Values per rule per page | `limit`, default 10, at most 100 | Extra matches are dropped; the page's row is marked truncated |
 | Value length | 1,000 characters | The value is cut and ends in `…`; the row is marked truncated |
+| Regex matches per rule per page | 10,000 | A count rule reports `10000+` and marks the row truncated; a value rule stops scanning |
 
-Counts are never truncated. A regex rule's matches are counted over the whole body, which is
-already capped by `crawl.max_body_bytes`. Go's RE2 engine runs in linear time, so a
-user-supplied pattern cannot hang the crawl.
+The regex cap keeps a pattern that matches everywhere (`.`, `a*`) on a large body from
+allocating millions of match slices per page. CSS counts are bounded by the DOM and are exact.
+The body is already capped by `crawl.max_body_bytes`, and Go's RE2 engine runs in linear time,
+so a user-supplied pattern cannot hang the crawl. A regex match whose capture group took no
+part (an optional group) is no value: it neither uses up the limit nor counts as found. The
+names `url` and `truncated` are reserved for the extraction CSV's fixed columns.
 
 ## Report output
 
@@ -216,6 +220,9 @@ the `extract` package, so a later move to the per-crawl database (stage 2) repla
 - `config.Config` gets `Extract ExtractConfig` (`rules`), `config.OutputConfig` gets
   `ExtractCSV`. `config` holds the plain rule spec and the `--extract` shorthand parser;
   `extract.Compile` turns specs into rules and reports errors.
+- With no rules, `runner.Run` takes `extract` out of the selection, so `rep.Analyzers` does
+  not list it and the audit report does not score the empty section. The audit also checks
+  that section only when the report has `extractions`, which covers older reports.
 - The `full` preset gets a "Custom extraction" section with `extract`; its intro says the
   section is empty unless rules were configured. The other presets leave it out, but
   configuring rules is itself the request to run them: when rules exist, `runner.Run` adds

@@ -322,8 +322,9 @@ In JSON, the top-level `extractions` object holds `rules` (each rule's `name`, `
 `pages`: one entry per page at least one rule ran on, in crawl order, including pages where
 every rule found nothing. `values` maps a rule name to the values it kept on that page; a rule
 that found nothing has no key. Count rules give a one-element array holding the count as a
-string. `truncated` is `true` when a value was cut at 1,000 characters or matches beyond the
-rule's `limit` were dropped.
+string, or `10000+` when a regex count reached its cap. `truncated` is `true` when a value was
+cut at 1,000 characters, matches beyond the rule's `limit` were dropped, or a regex count was
+capped.
 
 ```json
 "extractions": {

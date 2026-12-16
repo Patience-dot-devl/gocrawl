@@ -87,3 +87,32 @@ func TestHTMLReporterRendersExtractionTab(t *testing.T) {
 		t.Error("Extraction tab drawn for a report without extractions")
 	}
 }
+
+// The Custom extraction section is checked only when the crawl ran rules: an idle extract
+// analyzer must not add a free 100 to the audit score, nor must a report from before it existed.
+func TestAuditExtractionSectionCheckedOnlyWithRules(t *testing.T) {
+	full := mustPreset(t, "full")
+	section := func(r *report.Report) report.AuditSection {
+		for _, s := range report.BuildAudit(r, full).Sections {
+			if s.ID == "extraction" {
+				return s
+			}
+		}
+		t.Fatal("full preset has no extraction section")
+		return report.AuditSection{}
+	}
+
+	rep := auditFixture()
+	rep.Analyzers = append(full.Analyzers(), "extract")
+	if section(rep).Checked {
+		t.Error("extraction section checked although the crawl ran no rules")
+	}
+	rep.Analyzers = nil // a report from before the analyzer list existed
+	if section(rep).Checked {
+		t.Error("extraction section checked for a legacy report without extractions")
+	}
+	rep.Extractions = extractionReport().Extractions
+	if s := section(rep); !s.Checked {
+		t.Errorf("extraction section = %+v, want checked when extractions exist", s)
+	}
+}

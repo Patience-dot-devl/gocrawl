@@ -19,6 +19,9 @@ const (
 	DefaultLimit = 10
 	// MaxLimit is the highest per-page value limit a rule may set.
 	MaxLimit = 100
+	// MaxCount is the highest match count a regex rule reports, and the most matches a regex
+	// rule scans for values; a count above it is reported as "10000+".
+	MaxCount = 10000
 	// MaxValueRunes is the longest value kept, in characters; a longer one is cut and ends in "…".
 	MaxValueRunes = 1000
 )
@@ -40,6 +43,9 @@ const (
 
 // validName is the shape of a rule name: it becomes a JSON key and a CSV column header.
 var validName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// reservedNames are the extraction CSV's fixed columns, which a rule name would collide with.
+var reservedNames = map[string]bool{"url": true, "truncated": true}
 
 // Rule is a compiled extraction rule. Build one with Compile.
 type Rule struct {
@@ -120,6 +126,9 @@ func compileOne(s config.ExtractRule) (Rule, error) {
 	}
 	if !validName.MatchString(r.Name) {
 		return r, fmt.Errorf("name %q may only hold letters, digits, '-' and '_'", r.Name)
+	}
+	if reservedNames[strings.ToLower(r.Name)] {
+		return r, fmt.Errorf("name %q is reserved for a column of the extraction CSV", r.Name)
 	}
 	if strings.TrimSpace(r.Expr) == "" {
 		return r, fmt.Errorf("expr is required")

@@ -502,7 +502,7 @@ extract:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `name` | *(required)* | Unique; letters, digits, `-` and `_`. The JSON key and CSV column. |
+| `name` | *(required)* | Unique; letters, digits, `-` and `_`. The JSON key and CSV column, so `url` and `truncated` are reserved. |
 | `type` | *(required)* | `css` or `regex`. XPath is not supported yet. |
 | `expr` | *(required)* | The CSS selector (groups like `h1, h2` work) or the regular expression. |
 | `value` | `text` (css), `match` (regex) | css: `text` (whitespace collapsed), `html` (outer HTML), `attr`, `count`. regex: `match`, `count`. `count` gives one value, the number of matches. |
@@ -516,7 +516,9 @@ extract:
 | `severity` | `warning` | Severity of the rule's `extract-missing` / `extract-forbidden` issues: `info`, `warning` or `error`. |
 
 Rules run on HTML pages with a 2xx status; error pages, redirects and other content types are
-skipped. A value longer than 1,000 characters is cut and ends in `…`. At most 100 rules. A bad
+skipped. A value longer than 1,000 characters is cut and ends in `…`. A regex rule scans at
+most 10,000 matches per page, so a count above that is reported as `10000+`; a regex match
+whose capture group took no part gives no value. At most 100 rules. A bad
 rule (an invalid selector or pattern, a duplicate name, an unknown option) stops the crawl
 before anything is fetched, with an error naming the rule.
 
@@ -541,7 +543,8 @@ gocrawl crawl https://example.com --format html -o report.html \
 ```
 
 `required`, `forbidden`, `limit`, `urls`, `group`, `source` and `severity` are set in the
-config file only. The MCP server and the web API do not accept rules yet.
+config file only. If `--extract-csv` is given but no rules ran, or the file can't be written,
+the report says so in its notes and is still written. The MCP server and the web API do not accept rules yet.
 
 ### Crawl store
 

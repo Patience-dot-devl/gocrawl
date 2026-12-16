@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -108,4 +109,50 @@ func TestRunExtractionDisabledAndInvalid(t *testing.T) {
 	if _, err := Run(context.Background(), cfg, site.URL); err == nil || !strings.Contains(err.Error(), "extract rule bad") {
 		t.Errorf("Run with an invalid rule: err = %v", err)
 	}
+}
+
+// Without rules the extract analyzer is left out, so rep.Analyzers does not claim it checked
+// anything, and an extract CSV path is noted as not written. A failed CSV write is a note too,
+// not the loss of the whole report.
+func TestRunExtractionNoRulesAndCSVFailure(t *testing.T) {
+	site := extractSite(t)
+	cfg := config.Default()
+	cfg.Output.ExtractCSV = filepath.Join(t.TempDir(), "extract.csv")
+	rep, err := Run(context.Background(), cfg, site.URL)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if slices.Contains(rep.Analyzers, "extract") {
+		t.Errorf("rep.Analyzers = %v, lists extract without rules", rep.Analyzers)
+	}
+	if !hasNote(rep.Notes, "no extraction rules ran") {
+		t.Errorf("no note about the unwritten CSV: %v", rep.Notes)
+	}
+	if _, err := os.Stat(cfg.Output.ExtractCSV); err == nil {
+		t.Error("extraction CSV written without rules")
+	}
+
+	cfg.Extract.Rules = []config.ExtractRule{{Name: "h1", Type: "css", Expr: "h1"}}
+	// The CSV's parent is a file, so its directory can't be created.
+	parent := filepath.Join(t.TempDir(), "a-file")
+	if err := os.WriteFile(parent, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Output.ExtractCSV = filepath.Join(parent, "extract.csv")
+	rep, err = Run(context.Background(), cfg, site.URL)
+	if err != nil {
+		t.Fatalf("Run with an unwritable CSV path: %v", err)
+	}
+	if rep.Extractions == nil || !hasNote(rep.Notes, "writing the extraction CSV failed") {
+		t.Errorf("extractions = %v, notes = %v; want the report kept and a note", rep.Extractions, rep.Notes)
+	}
+}
+
+func hasNote(notes []string, part string) bool {
+	for _, n := range notes {
+		if strings.Contains(n, part) {
+			return true
+		}
+	}
+	return false
 }

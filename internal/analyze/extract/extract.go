@@ -152,14 +152,24 @@ func (r *Rule) run(s *pageSource) (vals []string, found, truncated bool) {
 		return []string{strconv.Itoa(n)}, n > 0, false
 	}
 	sel.EachWithBreak(func(_ int, m *goquery.Selection) bool {
+		attr := ""
+		if r.Value == ValueAttr {
+			a, ok := m.Attr(r.Attribute)
+			if !ok {
+				return true // an element without the attribute is no value
+			}
+			attr = a
+		}
+		found = true
+		// Check the limit before building the value, so the match past it costs nothing.
+		if len(vals) == r.Limit {
+			truncated = true
+			return false
+		}
 		var v string
 		switch r.Value {
 		case ValueAttr:
-			a, ok := m.Attr(r.Attribute)
-			if !ok {
-				return true
-			}
-			v = strings.TrimSpace(a)
+			v = strings.TrimSpace(attr)
 		case ValueHTML:
 			h, err := goquery.OuterHtml(m)
 			if err != nil {
@@ -168,11 +178,6 @@ func (r *Rule) run(s *pageSource) (vals []string, found, truncated bool) {
 			v = h
 		default:
 			v = strings.Join(strings.Fields(m.Text()), " ")
-		}
-		found = true
-		if len(vals) == r.Limit {
-			truncated = true
-			return false
 		}
 		v, cut := clip(v)
 		truncated = truncated || cut
@@ -184,25 +189,47 @@ func (r *Rule) run(s *pageSource) (vals []string, found, truncated bool) {
 
 func (r *Rule) runRegex(body []byte) (vals []string, found, truncated bool) {
 	if r.Value == ValueCount {
-		n := len(r.re.FindAllIndex(body, -1))
+		// Capped, so a pattern that matches everywhere (".", "a*") on a large body costs at most
+		// MaxCount small allocations.
+		n := len(r.re.FindAllIndex(body, MaxCount+1))
+		if n > MaxCount {
+			return []string{strconv.Itoa(MaxCount) + "+"}, true, true
+		}
 		return []string{strconv.Itoa(n)}, n > 0, false
 	}
 	// Ask for one match past the limit, so a page with more is marked truncated without
-	// scanning the rest of the body.
-	for _, m := range r.re.FindAllSubmatch(body, r.Limit+1) {
+	// scanning the rest of the body. A match whose capture group took no part (an optional
+	// group) is no value; if such matches used up that budget, scan further, up to MaxCount.
+	ms := r.re.FindAllSubmatchIndex(body, r.Limit+1)
+	if len(ms) == r.Limit+1 && valued(ms, r.Group) <= r.Limit {
+		ms = r.re.FindAllSubmatchIndex(body, MaxCount)
+	}
+	for _, m := range ms {
+		start, end := m[2*r.Group], m[2*r.Group+1]
+		if start < 0 {
+			continue
+		}
 		found = true
 		if len(vals) == r.Limit {
 			truncated = true
 			break
 		}
-		if m[r.Group] == nil { // an optional group that took no part in this match
-			continue
-		}
-		v, cut := clip(string(m[r.Group]))
+		v, cut := clip(string(body[start:end]))
 		truncated = truncated || cut
 		vals = append(vals, v)
 	}
 	return vals, found, truncated
+}
+
+// valued counts the matches whose capture group took part.
+func valued(ms [][]int, group int) int {
+	n := 0
+	for _, m := range ms {
+		if m[2*group] >= 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // clip cuts v to MaxValueRunes characters, ending a cut value in "…".

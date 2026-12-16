@@ -335,11 +335,17 @@ func Run(ctx context.Context, cfg config.Config, seed string, runOpts ...RunOpti
 		}
 	}
 
-	if cfg.Output.ExtractCSV != "" && rep.Extractions != nil {
+	// A failed side output must not cost the report the whole crawl produced, so it is a note.
+	switch {
+	case cfg.Output.ExtractCSV == "":
+	case rep.Extractions == nil:
+		rep.Notes = append(rep.Notes, fmt.Sprintf("extract_csv is set, but no extraction rules ran, so %s was not written", cfg.Output.ExtractCSV))
+	default:
 		if err := report.WriteExtractionCSVFile(cfg.Output.ExtractCSV, rep.Extractions); err != nil {
-			return nil, fmt.Errorf("writing extraction CSV: %w", err)
+			rep.Notes = append(rep.Notes, fmt.Sprintf("writing the extraction CSV failed: %v", err))
+		} else {
+			rep.Notes = append(rep.Notes, fmt.Sprintf("extracted values written to %s (%d pages)", cfg.Output.ExtractCSV, len(rep.Extractions.Pages)))
 		}
-		rep.Notes = append(rep.Notes, fmt.Sprintf("extracted values written to %s (%d pages)", cfg.Output.ExtractCSV, len(rep.Extractions.Pages)))
 	}
 
 	// The crawled site is rendered as a tab in the HTML report (report.Build attaches it). When
@@ -404,12 +410,23 @@ func planAnalyzers(reg *analyze.Registry, ac config.AnalyzersConfig, stripQuery 
 	return reg.Select(ac.Enabled, disabled), skipped
 }
 
-// withExtract adds the extract analyzer to the selection when extraction rules are configured
-// and it was left out only because a preset or analyzers.enabled did not name it. Configuring
-// rules is the request to run them; only analyzers.disabled turns them off. The extract
-// analyzer is registered last, so appending it keeps registry order.
+// withExtract fits the extract analyzer to the rules. Without rules it is taken out of the
+// selection, so it is not listed in rep.Analyzers as having checked anything (the audit report
+// would otherwise score an empty "Custom extraction" section). With rules it is added when a
+// preset or analyzers.enabled left it out: configuring rules is the request to run them, and
+// only analyzers.disabled turns them off. The extract analyzer is registered last, so
+// appending it keeps registry order.
 func withExtract(reg *analyze.Registry, selected []analyze.Analyzer, ac config.AnalyzersConfig, haveRules bool) []analyze.Analyzer {
-	if !haveRules || names(selected)[extract.Name] {
+	if !haveRules {
+		out := selected[:0:0]
+		for _, a := range selected {
+			if a.Name() != extract.Name {
+				out = append(out, a)
+			}
+		}
+		return out
+	}
+	if names(selected)[extract.Name] {
 		return selected
 	}
 	for _, d := range ac.Disabled {
