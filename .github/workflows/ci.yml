@@ -13,7 +13,11 @@ jobs:
   build-test:
     runs-on: ubuntu-latest
     steps:
+      # Full history, so internal/repocheck's TestDocsUpdatedBumped can compare docs/ with
+      # origin/main. Without it (as in the Windows and macOS jobs) that test skips.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -53,6 +57,9 @@ jobs:
           fi
 
       - name: Test
+        env:
+          # Fail instead of skip if the full history (fetch-depth: 0 above) goes missing.
+          GOCRAWL_DOCS_REQUIRE_BASE: "1"
         run: go test -race ./...
 
   # The release ships Windows and macOS binaries, and cmd/gocrawl has OS-specific code (PATH
