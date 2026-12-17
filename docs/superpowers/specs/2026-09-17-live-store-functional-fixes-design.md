@@ -1,15 +1,15 @@
 ---
-id: "2026-09-17-dermalogica-functional-fixes-design"
-title: "Fixes from the dermalogica.nl functional test"
+id: "2026-09-17-live-store-functional-fixes-design"
+title: "Fixes from a live-store functional test"
 scope: "Fixes to false positives found by a live crawl of a Shopify store, accepted on 2026-09-17"
 topic: "spec"
 status: "archived"
 superseded_by: []
-updated: 2026-09-17
+updated: 2026-12-17
 depends_on: ["2026-09-14-structured-data-shopify-design.md"]
 sources: []
 ---
-# Fixes from the dermalogica.nl functional test
+# Fixes from a live-store functional test
 
 Date: 2026-09-17
 Status: implemented (`d088a8f..c9dda14`), accepted against a live re-crawl on 2026-09-17
@@ -18,7 +18,7 @@ Parent spec: [`2026-09-14-structured-data-shopify-design.md`](2026-09-14-structu
 
 ## Context
 
-The branch was run against a live Shopify store, dermalogica.nl: three crawls, up to 60 pages
+The branch was run against a live Shopify store (a client site, not named here): three crawls, up to 60 pages
 each, 1–2 req/s. Every finding was checked by hand against the raw HTML fetched with curl.
 Most findings held up. Five did not, and this spec fixes them.
 
@@ -57,7 +57,7 @@ What the store's markup looks like, so fixtures can mirror it:
   Do not push.
 - When a fix lands, record it in
   `docs/superpowers/findings/2026-09-14-structured-data-shopify-followups.md` under a new
-  "P10 — Functional test on dermalogica.nl" section: one bullet per fix with its commit.
+  "P10 — Functional test on a live Shopify store" section: one bullet per fix with its commit.
 
 ## Fix 1 — Site-wide counts treat duplicate URLs of one product as separate pages
 
@@ -146,7 +146,7 @@ they already have. The real fix for them is to move the GTINs, and the variant m
   present. Verify `HasValue` already handles that, and add a test either way.
 
 **Tests.**
-- Dermalogica shape (no root gtin, 3 offers each with numeric `gtin12`): merchant rollup does
+- Live-store shape (no root gtin, 3 offers each with numeric `gtin12`): merchant rollup does
   not contain the identifier group, and `structured-identifier-on-offer` fires once with
   `pages: 1` and `offers.gtin12` in `missing`.
 - `Product` with root `gtin13`: neither code mentions identifiers.
@@ -193,12 +193,12 @@ filled in, so they repeat on every page.
   no rich-result eligibility impact is documented and the Test only warns. Instance is the
   type, `missing` maps property to page count, and the message reads "`<Type>` markup
   has empty URL values". Add an `empty` data field with the largest number of empty entries
-  seen for any property on one page (6 for dermalogica), so the reader sees scale.
+  seen for any property on one page (6 on the live store), so the reader sees scale.
 - Explanation Fix text: in Shopify, these come from the theme's social-link settings
   (Online Store → Themes → Customize → Theme settings → Social media). Fill them in, or fix
   the snippet to skip blanks (`{% if settings.social_x_link != blank %}`).
 
-**Tests.** Dermalogica shape: `sameAs` with 3 URLs and 6 `""`, on 2 pages → one issue,
+**Tests.** Live-store shape: `sameAs` with 3 URLs and 6 `""`, on 2 pages → one issue,
 `pages: 2`, `empty: 6`, and `missing` includes `sameAs`. `url: "  "` is counted. A node with no
 `sameAs` does not fire. A non-empty relative URL still raises only `structured-relative-url`.
 
@@ -216,8 +216,8 @@ The fixes run one at a time, in this order, each on top of the previous commit:
 
 ## Acceptance
 
-After all five commits, re-crawl dermalogica.nl with the same product-focused crawl
-(`--include '/products/|/collections/|^https://www.dermalogica.nl/$' --max-pages 50 --rate 1
+After all five commits, re-crawl the store with the same product-focused crawl
+(`--include '/products/|/collections/|^https://www.store.example/$' --max-pages 50 --rate 1
 --specialized`). Expect:
 
 - Product rollups report the deduplicated product count.

@@ -233,7 +233,7 @@ func TestNodesAtReturnsTypedChildren(t *testing.T) {
 // array, and a number is a value like any non-empty string.
 func TestHasValueCountsNumericValuesThroughArrays(t *testing.T) {
 	g, _ := parse(t, `<html><head><script type="application/ld+json">
-		{"@type":"Product","name":"Tee","offers":[{"@type":"Offer","gtin12":666151020788},{"@type":"Offer","price":"20.00"}]}
+		{"@type":"Product","name":"Tee","offers":[{"@type":"Offer","gtin12":123456020788},{"@type":"Offer","price":"20.00"}]}
 	</script></head><body></body></html>`)
 	p := g.OfType("Product")[0]
 	if !g.HasValue(p, "offers.gtin12") {

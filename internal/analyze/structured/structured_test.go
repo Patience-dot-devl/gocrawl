@@ -144,7 +144,7 @@ func TestStructuredBreadcrumbCandidateSuppressedByExistingType(t *testing.T) {
 	}
 }
 
-// breadcrumbPage mirrors dermalogica.nl's collection and product pages: a visible breadcrumb
+// breadcrumbPage mirrors a live store's collection and product pages: a visible breadcrumb
 // trail with the given crumbs and no BreadcrumbList, plus whatever extraHead carries (a
 // canonical link, or a JSON-LD block).
 func breadcrumbPage(extraHead string, crumbs ...string) string {

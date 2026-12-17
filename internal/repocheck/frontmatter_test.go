@@ -9,7 +9,7 @@ import (
 )
 
 // The docs/ frontmatter follows the scheme used in the conductor-playground repository
-// (dermatuer/tools/lib/frontmatter.py), minus the client-specific keys (aliases, markets,
+// (a private repository's frontmatter tool), minus the client-specific keys (aliases, markets,
 // channels). Values are a small YAML subset — strings, dates, and lists, in the forms a person
 // or Obsidian's Properties panel writes them — so no YAML dependency is needed.
 

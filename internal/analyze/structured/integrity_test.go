@@ -427,9 +427,9 @@ func TestAmbiguousPagePriceSuppressesCheckEvenAmongMultiplePrices(t *testing.T) 
 	}
 }
 
-// dermalogicaOrg mirrors the Organization block every dermalogica.nl page carries: three real
+// liveStoreOrg mirrors the Organization block every page of the live store carries: three real
 // profile URLs and six empty strings left by social-link theme settings never filled in.
-const dermalogicaOrg = `<script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization",
+const liveStoreOrg = `<script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization",
  "@id":"https://shop.test/#organization","name":"Shop","url":"https://shop.test","logo":"https://shop.test/logo.png",
  "sameAs":["https://www.facebook.com/shop","","https://www.instagram.com/shop","","","https://www.youtube.com/shop","","",""]}</script>`
 
@@ -437,8 +437,8 @@ const dermalogicaOrg = `<script type="application/ld+json">{"@context":"https://
 // finding for the site, with the page count and the largest number of blanks seen.
 func TestEmptyURLValuesRollUp(t *testing.T) {
 	res := pages(t, "https://shop.test", map[string]string{
-		"https://shop.test/":             `<html><head>` + dermalogicaOrg + `</head><body></body></html>`,
-		"https://shop.test/products/tee": `<html><head>` + dermalogicaOrg + `</head><body></body></html>`,
+		"https://shop.test/":             `<html><head>` + liveStoreOrg + `</head><body></body></html>`,
+		"https://shop.test/products/tee": `<html><head>` + liveStoreOrg + `</head><body></body></html>`,
 	})
 	got := findAll(structured.New().Analyze(context.Background(), res), "structured-empty-url")
 	if len(got) != 1 {
@@ -522,7 +522,7 @@ func TestRelativeURLIsNotEmpty(t *testing.T) {
 // blanks in one property of one node.
 func TestEmptyURLCountsAreNotInflatedByNesting(t *testing.T) {
 	res := pages(t, "https://shop.test", map[string]string{
-		"https://shop.test/products/tee": `<html><head>` + dermalogicaOrg + `
+		"https://shop.test/products/tee": `<html><head>` + liveStoreOrg + `
 			<script type="application/ld+json">{"@type":"Organization","@id":"https://shop.test/#organization"}</script>
 			<script type="application/ld+json">{"@type":"Product","name":"Tee","url":"",
 			 "brand":{"@type":"Brand","name":"Shop","url":"","sameAs":["",""]}}</script>
@@ -568,8 +568,8 @@ func TestEmptyURLKeepsLargestCountAndCountsCanonicalOnce(t *testing.T) {
 	twoBlanks := `<script type="application/ld+json">{"@type":"Organization","name":"Shop","sameAs":["https://www.facebook.com/shop","",""]}</script>`
 	res := &crawler.Result{Seed: "https://shop.test"}
 	for _, pg := range []struct{ url, head string }{
-		{"https://shop.test/products/tee", dermalogicaOrg},
-		{"https://shop.test/collections/all/products/tee", `<link rel="canonical" href="/products/tee">` + dermalogicaOrg},
+		{"https://shop.test/products/tee", liveStoreOrg},
+		{"https://shop.test/collections/all/products/tee", `<link rel="canonical" href="/products/tee">` + liveStoreOrg},
 		{"https://shop.test/products/cap", twoBlanks},
 	} {
 		doc, err := goquery.NewDocumentFromReader(strings.NewReader(`<html><head>` + pg.head + `</head><body></body></html>`))
