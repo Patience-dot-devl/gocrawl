@@ -5,8 +5,8 @@ scope: "Follow-up fixes found while reviewing the structured-data and Shopify an
 topic: "findings"
 status: "current"
 superseded_by: []
-updated: 2026-12-16
-depends_on: ["../specs/2026-09-14-structured-data-shopify-design.md", "../plans/2026-09-14-structured-data-shopify.md", "../specs/2026-09-17-dermalogica-functional-fixes-design.md"]
+updated: 2026-12-17
+depends_on: ["../specs/2026-09-14-structured-data-shopify-design.md", "../plans/2026-09-14-structured-data-shopify.md", "../specs/2026-09-17-live-store-functional-fixes-design.md"]
 sources: []
 ---
 # Structured-data & Shopify analyzer — follow-up work
@@ -470,9 +470,9 @@ or hang a per-page graph off `crawler.Page`. On a 5k-page crawl this is the bran
 
 ---
 
-## P10 — Functional test on dermalogica.nl
+## P10 — Functional test on a live Shopify store
 
-Spec: [`../specs/2026-09-17-dermalogica-functional-fixes-design.md`](../specs/2026-09-17-dermalogica-functional-fixes-design.md).
+Spec: [`../specs/2026-09-17-live-store-functional-fixes-design.md`](../specs/2026-09-17-live-store-functional-fixes-design.md).
 
 - ✅ **Fix 1 — site-wide counts double-counted duplicate product URLs.** Fixed in
   `fix(analyze): count rolled-up pages once per canonical URL`. The `structured` rollups and
@@ -519,7 +519,7 @@ Spec: [`../specs/2026-09-17-dermalogica-functional-fixes-design.md`](../specs/20
   longer reads as a wall on a short page (it used to be `botwall-challenge` on policy pages), and
   `botwall-captcha-widget` is one site-wide info finding with `pages` and `examples`. A thin page
   whose only form is the CAPTCHA is still a challenge. Fixtures: `botwall/testdata/`.
-- **Open — Cloudflare returned 429 at 2 req/s.** dermalogica.nl rate-limited the crawl at
+- **Open — Cloudflare returned 429 at 2 req/s.** The store rate-limited the crawl at
   2 req/s. Pre-existing; see the P9 note on stores that 429 gocrawl
   while `curl` succeeds. *Note 2026-12-16:* left open for the same reason; a slower `--rate` or
   an allow-listed crawler IP is the workaround until it is reproduced.

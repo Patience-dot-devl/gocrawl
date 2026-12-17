@@ -5,7 +5,7 @@ scope: "Design of check-redirects: verifying a redirect-rule CSV export against 
 topic: "spec"
 status: "archived"
 superseded_by: []
-updated: 2026-07-13
+updated: 2026-12-17
 depends_on: []
 sources: []
 ---
@@ -21,7 +21,7 @@ Redirects tool). Over time these rules rot: destinations get renamed or removed,
 come back to life, or a rule was never actually wired up correctly. Nobody currently checks a
 CSV export of these rules against the real, live site to find rules that are broken.
 
-The immediate case: a ~1,557-row HubSpot export for `endeavour.nl` and its subdomains, in the
+The immediate case: a ~1,557-row HubSpot export for a client site (`example.nl`) and its subdomains, in the
 column schema:
 
 ```
@@ -86,7 +86,7 @@ Thin Cobra command (same pattern as `crawl.go`), wiring flags to `redirectcheck.
 ## CLI
 
 ```
-gocrawl check-redirects --input redirects.csv --domain endeavour.nl [--output results.csv] [--sitemap-url URL]
+gocrawl check-redirects --input redirects.csv --domain example.nl [--output results.csv] [--sitemap-url URL]
                          [--concurrency N] [--rate-limit N] [--timeout D] [--user-agent STR]
 ```
 

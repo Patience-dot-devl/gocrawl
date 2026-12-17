@@ -605,7 +605,7 @@ All notable changes to `gocrawl` are documented here. The format is based on
   (info) for a CAPTCHA legitimately embedded on a real page. Scans the body, response headers,
   and (in headless mode) captured request URLs. (#31)
 - **User-Agent in the interactive menu.** The bare `gocrawl` command now accepts
-  `--user-agent` (e.g. `gocrawl --user-agent endeavour-bot`) to pre-fill the menu, and the
+  `--user-agent` (e.g. `gocrawl --user-agent example-bot`) to pre-fill the menu, and the
   menu has a User-Agent field — handy when a site allow-lists a specific UA to exempt the
   crawler from a CAPTCHA. `gocrawl crawl --user-agent` is unchanged. (#32)
 - **"Keep this Mac awake" toggle in the interactive menu.** On macOS the menu (`gocrawl` with

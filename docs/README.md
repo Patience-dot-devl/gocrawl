@@ -28,10 +28,10 @@ record: `archived` ones describe the code as it was planned, not as it is now.
 
 | Record | Status | Updated |
 | --- | --- | --- |
-| [`check-redirects`: verify a redirect-rule export against a live site](superpowers/specs/2026-07-13-check-redirects-design.md) | archived | 2026-07-13 |
+| [`check-redirects`: verify a redirect-rule export against a live site](superpowers/specs/2026-07-13-check-redirects-design.md) | archived | 2026-12-17 |
 | [Ignore UTM tagging-quality warnings on external links, by default](superpowers/specs/2026-07-29-ignore-external-utm-tagging-design.md) | archived | 2026-07-29 |
 | [Structured-data depth and a Shopify analyzer](superpowers/specs/2026-09-14-structured-data-shopify-design.md) | archived | 2026-09-14 |
-| [Fixes from the dermalogica.nl functional test](superpowers/specs/2026-09-17-dermalogica-functional-fixes-design.md) | archived | 2026-09-17 |
+| [Fixes from a live-store functional test](superpowers/specs/2026-09-17-live-store-functional-fixes-design.md) | archived | 2026-12-17 |
 | [Ranking structured-data opportunities](superpowers/specs/2026-10-09-structured-opportunity-ranking-design.md) | archived | 2026-11-09 |
 | [Feature-complete web UI](superpowers/specs/2026-10-13-web-ui-feature-complete-design.md) | archived | 2026-10-14 |
 | [Streaming analysis and a crawl database](superpowers/specs/2026-11-26-disk-backed-crawl-data-design.md) | current | 2026-12-03 |
@@ -51,7 +51,7 @@ record: `archived` ones describe the code as it was planned, not as it is now.
 
 | Record | Status | Updated |
 | --- | --- | --- |
-| [Structured-data & Shopify analyzer — follow-up work](superpowers/findings/2026-09-14-structured-data-shopify-followups.md) | current | 2026-12-16 |
+| [Structured-data & Shopify analyzer — follow-up work](superpowers/findings/2026-09-14-structured-data-shopify-followups.md) | current | 2026-12-17 |
 <!-- index:end -->
 
 Contributing? See [CONTRIBUTING.md](../CONTRIBUTING.md).

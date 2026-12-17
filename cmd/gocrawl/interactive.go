@@ -61,7 +61,7 @@ func runInteractive(cmd *cobra.Command) error {
 		format = "json"
 	}
 	// A --user-agent passed to the bare `gocrawl` command pre-fills the menu field, so
-	// `gocrawl --user-agent endeavour-bot` opens the menu with the UA set and still prompts
+	// `gocrawl --user-agent example-bot` opens the menu with the UA set and still prompts
 	// for everything else.
 	if cmd.Flags().Changed("user-agent") {
 		userAgent, _ = cmd.Flags().GetString("user-agent")

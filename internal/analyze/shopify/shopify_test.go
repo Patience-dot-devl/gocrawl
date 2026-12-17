@@ -199,7 +199,7 @@ func assertProductGapDedupe(t *testing.T, res *crawler.Result, wantPages int, wa
 	}
 }
 
-// TestTemplateSchemaGapCountsDuplicateURLsOnce reproduces the dermalogica.nl double count: a
+// TestTemplateSchemaGapCountsDuplicateURLsOnce reproduces the live-store double count: a
 // product reached at /products/<h> and at /collections/<c>/products/<h>, canonicalised to the
 // first, is one page of the product template, not two.
 func TestTemplateSchemaGapCountsDuplicateURLsOnce(t *testing.T) {
